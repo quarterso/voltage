@@ -1,0 +1,14 @@
+ring on a switch node: 12 V pulse through 5 nH and 0.6 ohm into a 1 nF node
+V1 in 0 PULSE(0 12 100n 2n 2n 400n 1u)
+L1 in a 5n
+R1 a sw 0.6
+C1 sw 0 1n
+.control
+tran 0.01n 3u 0 0.01n
+meas tran pk MAX v(sw) from=0 to=3u
+meas tran tpk MAX_AT v(sw) from=0 to=3u
+meas tran lo MIN v(sw) from=0 to=3u
+linearize v(sw)
+wrdata ring.dat v(sw)
+.endc
+.end

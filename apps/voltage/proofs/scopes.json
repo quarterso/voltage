@@ -1,0 +1,1837 @@
+{
+ "date": "2026-12-27",
+ "reader_fnv64": "b0cf8bea16a7da48",
+ "second_program": "NumPy 2.5.5 and its own XML, tools/check/bench.py",
+ "wrong": 0,
+ "files": [
+  {
+   "file": "DS1054Z-ch1SquareCH2Uart.csv",
+   "maker": "Rigol",
+   "model": "DS1054Z",
+   "named_by": "file name",
+   "sha256": "bc8d709488d5b8498184b7331b267837d005e117ace7d4f19d74fdbc15fa5d90",
+   "numbers": 16,
+   "largest_difference": 1.1314374773250002e-13,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 2.94,
+      "numpy": 2.94
+     },
+     "lowest": {
+      "ours": 0.02,
+      "numpy": 0.02
+     },
+     "mean": {
+      "ours": 1.450994399999897,
+      "numpy": 1.4509944000000001
+     },
+     "rms": {
+      "ours": 2.0296890155882505,
+      "numpy": 2.0296890155883487
+     }
+    },
+    {
+     "name": "CH2",
+     "highest": {
+      "ours": 3.14,
+      "numpy": 3.14
+     },
+     "lowest": {
+      "ours": 0.1,
+      "numpy": 0.1
+     },
+     "mean": {
+      "ours": 2.6389996499938113,
+      "numpy": 2.6389996499941666
+     },
+     "rms": {
+      "ours": 2.8442857145548506,
+      "numpy": 2.8442857145547866
+     }
+    }
+   ]
+  },
+  {
+   "file": "DS1054Z-ch1SquareCH4Uart.csv",
+   "maker": "Rigol",
+   "model": "DS1054Z",
+   "named_by": "file name",
+   "sha256": "08b1dab051ecc44ff1d38683f048e340d9399966c8171420a40c3de82a5b9dfa",
+   "numbers": 16,
+   "largest_difference": 2.7219345447272546e-13,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 2.94,
+      "numpy": 2.94
+     },
+     "lowest": {
+      "ours": 0.02,
+      "numpy": 0.02
+     },
+     "mean": {
+      "ours": 1.4703456000008002,
+      "numpy": 1.4703456
+     },
+     "rms": {
+      "ours": 2.057953124830463,
+      "numpy": 2.057953124830592
+     }
+    },
+    {
+     "name": "CH4",
+     "highest": {
+      "ours": 3.12,
+      "numpy": 3.12
+     },
+     "lowest": {
+      "ours": 0.08,
+      "numpy": 0.08
+     },
+     "mean": {
+      "ours": 2.6236443940726457,
+      "numpy": 2.6236443940732346
+     },
+     "rms": {
+      "ours": 2.8318606422715558,
+      "numpy": 2.831860642271253
+     }
+    }
+   ]
+  },
+  {
+   "file": "keysight-1.csv",
+   "maker": "Keysight",
+   "model": "(model not in the file)",
+   "named_by": "layout of the file",
+   "sha256": "d18f5d42551b5a9b537b9822ef8eb92c9c02cfd8f7cd95c44397580e01f9ced4",
+   "numbers": 40,
+   "largest_difference": 8.433426255524115e-15,
+   "channels": [
+    {
+     "name": "1",
+     "highest": {
+      "ours": 5.216080367565,
+      "numpy": 5.216080367565
+     },
+     "lowest": {
+      "ours": -0.321608015382,
+      "numpy": -0.321608015382
+     },
+     "mean": {
+      "ours": 2.3827303007522556,
+      "numpy": 2.382730300752256
+     },
+     "rms": {
+      "ours": 3.101906801957957,
+      "numpy": 3.101906801957956
+     }
+    },
+    {
+     "name": "2",
+     "highest": {
+      "ours": 5.135678358376,
+      "numpy": 5.135678358376
+     },
+     "lowest": {
+      "ours": 0.324120620925,
+      "numpy": 0.324120620925
+     },
+     "mean": {
+      "ours": 2.756163716855663,
+      "numpy": 2.7561637168556787
+     },
+     "rms": {
+      "ours": 3.3386811768330737,
+      "numpy": 3.338681176833075
+     }
+    },
+    {
+     "name": "3",
+     "highest": {
+      "ours": 5.339195944418,
+      "numpy": 5.339195944418
+     },
+     "lowest": {
+      "ours": -1.165829111868,
+      "numpy": -1.165829111868
+     },
+     "mean": {
+      "ours": 2.2809811650817258,
+      "numpy": 2.280981165081731
+     },
+     "rms": {
+      "ours": 3.1634909740891417,
+      "numpy": 3.163490974089149
+     }
+    },
+    {
+     "name": "4",
+     "highest": {
+      "ours": 1.816708568453,
+      "numpy": 1.816708568453
+     },
+     "lowest": {
+      "ours": 0.834296518448,
+      "numpy": 0.834296518448
+     },
+     "mean": {
+      "ours": 1.232644338192792,
+      "numpy": 1.2326443381927767
+     },
+     "rms": {
+      "ours": 1.2360941074486165,
+      "numpy": 1.2360941074486156
+     }
+    },
+    {
+     "name": "MATH1",
+     "highest": {
+      "ours": 3.895629882716,
+      "numpy": 3.895629882716
+     },
+     "lowest": {
+      "ours": -1.249511718761,
+      "numpy": -1.249511718761
+     },
+     "mean": {
+      "ours": 1.1490975983957157,
+      "numpy": 1.1490975983957141
+     },
+     "rms": {
+      "ours": 2.2589510428637616,
+      "numpy": 2.2589510428637647
+     }
+    }
+   ]
+  },
+  {
+   "file": "keysight-2.csv",
+   "maker": "Keysight",
+   "model": "(model not in the file)",
+   "named_by": "layout of the file",
+   "sha256": "16276513f9abe4121f7e521a01a3b4af519b641135ec7c9cbb8f76f2d9f55ffe",
+   "numbers": 40,
+   "largest_difference": 1.140306494830036e-14,
+   "channels": [
+    {
+     "name": "1",
+     "highest": {
+      "ours": 4.45226128019,
+      "numpy": 4.45226128019
+     },
+     "lowest": {
+      "ours": 0.5527638346,
+      "numpy": 0.5527638346
+     },
+     "mean": {
+      "ours": 2.734186699352063,
+      "numpy": 2.734186699352063
+     },
+     "rms": {
+      "ours": 2.9907111866415232,
+      "numpy": 2.9907111866415215
+     }
+    },
+    {
+     "name": "2",
+     "highest": {
+      "ours": 5.29648237675,
+      "numpy": 5.29648237675
+     },
+     "lowest": {
+      "ours": 0.49246232761,
+      "numpy": 0.49246232761
+     },
+     "mean": {
+      "ours": 4.519910492059047,
+      "numpy": 4.519910492058987
+     },
+     "rms": {
+      "ours": 4.62501528357378,
+      "numpy": 4.625015283573745
+     }
+    },
+    {
+     "name": "3",
+     "highest": {
+      "ours": 5.35678388283,
+      "numpy": 5.35678388283
+     },
+     "lowest": {
+      "ours": -0.81407032162,
+      "numpy": -0.81407032162
+     },
+     "mean": {
+      "ours": 2.2166656055698932,
+      "numpy": 2.2166656055699008
+     },
+     "rms": {
+      "ours": 3.0832003445423855,
+      "numpy": 3.0832003445423846
+     }
+    },
+    {
+     "name": "4",
+     "highest": {
+      "ours": 4.23115575517,
+      "numpy": 4.23115575517
+     },
+     "lowest": {
+      "ours": 1.23618091252,
+      "numpy": 1.23618091252
+     },
+     "mean": {
+      "ours": 2.78921396326895,
+      "numpy": 2.78921396326892
+     },
+     "rms": {
+      "ours": 2.9063756029592165,
+      "numpy": 2.906375602959239
+     }
+    },
+    {
+     "name": "MATH1",
+     "highest": {
+      "ours": 0.58203124943,
+      "numpy": 0.58203124943
+     },
+     "lowest": {
+      "ours": -1.56933593737,
+      "numpy": -1.56933593737
+     },
+     "mean": {
+      "ours": -0.0557149200273053,
+      "numpy": -0.05571492002730529
+     },
+     "rms": {
+      "ours": 0.41647368356111897,
+      "numpy": 0.41647368356111913
+     }
+    }
+   ]
+  },
+  {
+   "file": "keysight-3.csv",
+   "maker": "Keysight",
+   "model": "(model not in the file)",
+   "named_by": "layout of the file",
+   "sha256": "845f3ed121a1f6cffc464644ffc4fbf6a837a36d75a0ec7dcdbec82640dc0dee",
+   "numbers": 8,
+   "largest_difference": 2.202669073671796e-15,
+   "channels": [
+    {
+     "name": "1",
+     "highest": {
+      "ours": 3.3266331516206,
+      "numpy": 3.3266331516206
+     },
+     "lowest": {
+      "ours": 0.1909547932446,
+      "numpy": 0.1909547932446
+     },
+     "mean": {
+      "ours": 0.9449424411979463,
+      "numpy": 0.944942441197939
+     },
+     "rms": {
+      "ours": 1.4207911079900335,
+      "numpy": 1.4207911079900342
+     }
+    }
+   ]
+  },
+  {
+   "file": "keysight-b-1.csv",
+   "maker": "Keysight",
+   "model": "(model not in the file)",
+   "named_by": "layout of the file",
+   "sha256": "e65f2d4ef68deb1f69fb2d32701c2cebb4a9f18427dec31aceaabbc0dbcfa9a8",
+   "numbers": 8,
+   "largest_difference": 1.2688263138573217e-16,
+   "channels": [
+    {
+     "name": "1",
+     "highest": {
+      "ours": 2.1875,
+      "numpy": 2.1875
+     },
+     "lowest": {
+      "ours": -1.625,
+      "numpy": -1.625
+     },
+     "mean": {
+      "ours": -0.011777402402382368,
+      "numpy": -0.011777402402382385
+     },
+     "rms": {
+      "ours": 0.28808277124690285,
+      "numpy": 0.2880827712469031
+     }
+    }
+   ]
+  },
+  {
+   "file": "keysight-b-2.csv",
+   "maker": "Keysight",
+   "model": "(model not in the file)",
+   "named_by": "layout of the file",
+   "sha256": "b4ebabb655e5869cb24caac7b4a5710f4df566a2ad3f634be20aa4286f1c9bc4",
+   "numbers": 8,
+   "largest_difference": 9.269023398856064e-16,
+   "channels": [
+    {
+     "name": "1",
+     "highest": {
+      "ours": 3.56300000101,
+      "numpy": 3.56300000101
+     },
+     "lowest": {
+      "ours": -4.31199999899,
+      "numpy": -4.31199999899
+     },
+     "mean": {
+      "ours": -0.051489488479289344,
+      "numpy": -0.05148948847928931
+     },
+     "rms": {
+      "ours": 0.6333457055025035,
+      "numpy": 0.6333457055025075
+     }
+    }
+   ]
+  },
+  {
+   "file": "lecroy-1.csv",
+   "maker": "LeCroy",
+   "model": "HDO6104",
+   "named_by": "header",
+   "sha256": "4a7f49a6a5275e6464b2cb2a46120e22f576f33d8ec01fa4e5cb02cd40f77479",
+   "numbers": 8,
+   "largest_difference": 1.263892079180202e-15,
+   "channels": [
+    {
+     "name": "Ampl",
+     "highest": {
+      "ours": 0.0054901,
+      "numpy": 0.0054901
+     },
+     "lowest": {
+      "ours": 0.0042036,
+      "numpy": 0.0042036
+     },
+     "mean": {
+      "ours": 0.004630316573111373,
+      "numpy": 0.00463031657311138
+     },
+     "rms": {
+      "ours": 0.004636906714633447,
+      "numpy": 0.0046369067146334484
+     }
+    }
+   ]
+  },
+  {
+   "file": "lecroy-2.csv",
+   "maker": "LeCroy",
+   "model": "HDO6104",
+   "named_by": "header",
+   "sha256": "b43bdf2b3a53842b9d64805c3a5c0c4a2da6bea1569a820269acc0fca6183340",
+   "numbers": 8,
+   "largest_difference": 1.3709616656398545e-16,
+   "channels": [
+    {
+     "name": "Ampl",
+     "highest": {
+      "ours": 0.0063266666,
+      "numpy": 0.0063266666
+     },
+     "lowest": {
+      "ours": 0.00423333338,
+      "numpy": 0.00423333338
+     },
+     "mean": {
+      "ours": 0.00478197789403874,
+      "numpy": 0.00478197789403874
+     },
+     "rms": {
+      "ours": 0.0047902965777677645,
+      "numpy": 0.004790296577767764
+     }
+    }
+   ]
+  },
+  {
+   "file": "mit-a-1.csv",
+   "maker": "not named in the file",
+   "model": "",
+   "named_by": "no file says",
+   "sha256": "0d92a1ff7e37cda0802cbc2554964efc60554259ad8f52678f9d9d5a96be33de",
+   "numbers": 16,
+   "largest_difference": 4.37360585458395e-15,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 1.32,
+      "numpy": 1.32
+     },
+     "lowest": {
+      "ours": -0.02,
+      "numpy": -0.02
+     },
+     "mean": {
+      "ours": 0.5788253805797479,
+      "numpy": 0.5788253805797482
+     },
+     "rms": {
+      "ours": 0.8483961559979079,
+      "numpy": 0.8483961559979136
+     }
+    },
+    {
+     "name": "CH2",
+     "highest": {
+      "ours": 0.32,
+      "numpy": 0.32
+     },
+     "lowest": {
+      "ours": -0.24,
+      "numpy": -0.24
+     },
+     "mean": {
+      "ours": 0.034236890176061414,
+      "numpy": 0.03423689017606148
+     },
+     "rms": {
+      "ours": 0.09338146080375757,
+      "numpy": 0.09338146080375706
+     }
+    }
+   ]
+  },
+  {
+   "file": "mit-a-2.csv",
+   "maker": "not named in the file",
+   "model": "",
+   "named_by": "no file says",
+   "sha256": "aa1bd11899a48e4c7766fa7fe002c99097ce62c971e1561b40fe761fca439f9d",
+   "numbers": 8,
+   "largest_difference": 1.0471421709532726e-14,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 1.76,
+      "numpy": 1.76
+     },
+     "lowest": {
+      "ours": -0.04,
+      "numpy": -0.04
+     },
+     "mean": {
+      "ours": 1.0953255750915563,
+      "numpy": 1.0953255750915747
+     },
+     "rms": {
+      "ours": 1.2748070245420302,
+      "numpy": 1.2748070245420415
+     }
+    }
+   ]
+  },
+  {
+   "file": "mit-b-1.csv",
+   "maker": "not named in the file",
+   "model": "",
+   "named_by": "no file says",
+   "sha256": "0477dafcb82382bdc409beae96e6ccadd8afeab0b179b95b7f974200ead6dcc5",
+   "numbers": 8,
+   "largest_difference": 4.270088556250602e-15,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 3.64,
+      "numpy": 3.64
+     },
+     "lowest": {
+      "ours": -0.08,
+      "numpy": -0.08
+     },
+     "mean": {
+      "ours": 2.0841740290048434,
+      "numpy": 2.084174029004834
+     },
+     "rms": {
+      "ours": 2.3949019588629303,
+      "numpy": 2.394901958862915
+     }
+    }
+   ]
+  },
+  {
+   "file": "mit-b-2.csv",
+   "maker": "not named in the file",
+   "model": "",
+   "named_by": "no file says",
+   "sha256": "05861972e1d63937db3e6a590c66d5401e8c677c1e12b2ef9c88d4982cc40e29",
+   "numbers": 8,
+   "largest_difference": 6.938893903907227e-16,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 4.48,
+      "numpy": 4.48
+     },
+     "lowest": {
+      "ours": -1.92,
+      "numpy": -1.92
+     },
+     "mean": {
+      "ours": 0.29531772575250753,
+      "numpy": 0.2953177257525085
+     },
+     "rms": {
+      "ours": 1.5473554957088382,
+      "numpy": 1.5473554957088351
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS1052E.csv",
+   "maker": "Rigol",
+   "model": "DS1052E",
+   "named_by": "file name",
+   "sha256": "921d7b0ffab0869fbf24d6b53915297189e22f4cae5d24e6b2fd932051dfb4ce",
+   "numbers": 16,
+   "largest_difference": 1.701148182893385e-15,
+   "channels": [
+    {
+     "name": "CH 1",
+     "highest": {
+      "ours": 1.88,
+      "numpy": 1.88
+     },
+     "lowest": {
+      "ours": -4.6,
+      "numpy": -4.6
+     },
+     "mean": {
+      "ours": -0.0025296056647540043,
+      "numpy": -0.0025296056647540316
+     },
+     "rms": {
+      "ours": 0.5126833280378799,
+      "numpy": 0.5126833280378874
+     }
+    },
+    {
+     "name": "CH 2",
+     "highest": {
+      "ours": 9.92,
+      "numpy": 9.92
+     },
+     "lowest": {
+      "ours": -0.24,
+      "numpy": -0.24
+     },
+     "mean": {
+      "ours": 2.2488448157329946,
+      "numpy": 2.2488448157330114
+     },
+     "rms": {
+      "ours": 3.284419877067513,
+      "numpy": 3.284419877067529
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS1054Z-A.csv",
+   "maker": "Rigol",
+   "model": "DS1054Z",
+   "named_by": "file name",
+   "sha256": "0f6619659ec0356b82dc074889e5bb1ebeda077ebfcfba182692dd6d095e6e51",
+   "numbers": 32,
+   "largest_difference": 5.3660779523549235e-15,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 4.08,
+      "numpy": 4.08
+     },
+     "lowest": {
+      "ours": 2.0,
+      "numpy": 2.0
+     },
+     "mean": {
+      "ours": 3.290812603648424,
+      "numpy": 3.290812603648424
+     },
+     "rms": {
+      "ours": 3.3480899235215764,
+      "numpy": 3.348089923521579
+     }
+    },
+    {
+     "name": "CH2",
+     "highest": {
+      "ours": 1.2,
+      "numpy": 1.2
+     },
+     "lowest": {
+      "ours": 0.88,
+      "numpy": 0.88
+     },
+     "mean": {
+      "ours": 1.068824020016687,
+      "numpy": 1.0688240200166805
+     },
+     "rms": {
+      "ours": 1.0705688977380208,
+      "numpy": 1.070568897738022
+     }
+    },
+    {
+     "name": "CH3",
+     "highest": {
+      "ours": 3.6,
+      "numpy": 3.6
+     },
+     "lowest": {
+      "ours": -0.4,
+      "numpy": -0.4
+     },
+     "mean": {
+      "ours": 1.4415214910612362,
+      "numpy": 1.44152149106124
+     },
+     "rms": {
+      "ours": 2.1483528591941,
+      "numpy": 2.1483528591941
+     }
+    },
+    {
+     "name": "CH4",
+     "highest": {
+      "ours": 3.4,
+      "numpy": 3.4
+     },
+     "lowest": {
+      "ours": -1.2,
+      "numpy": -1.2
+     },
+     "mean": {
+      "ours": 1.405839999999996,
+      "numpy": 1.4058399999999998
+     },
+     "rms": {
+      "ours": 2.071498751368941,
+      "numpy": 2.07149875136894
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS1074Z-A.csv",
+   "maker": "Rigol",
+   "model": "DS1074Z",
+   "named_by": "file name",
+   "sha256": "49cf53ffb0fe22ce6fa5115294902c7516ec9d58f349d4c1b934f1fb1dcc25bf",
+   "numbers": 24,
+   "largest_difference": 1.4966241753525395e-15,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 0.1,
+      "numpy": 0.1
+     },
+     "lowest": {
+      "ours": -0.054,
+      "numpy": -0.054
+     },
+     "mean": {
+      "ours": 0.01725688073394495,
+      "numpy": 0.017256880733944945
+     },
+     "rms": {
+      "ours": 0.04753175489188871,
+      "numpy": 0.04753175489188869
+     }
+    },
+    {
+     "name": "CH2",
+     "highest": {
+      "ours": 1.1,
+      "numpy": 1.1
+     },
+     "lowest": {
+      "ours": -1.04,
+      "numpy": -1.04
+     },
+     "mean": {
+      "ours": 0.0671309424520436,
+      "numpy": 0.06713094245204333
+     },
+     "rms": {
+      "ours": 0.5357440477852099,
+      "numpy": 0.5357440477852097
+     }
+    },
+    {
+     "name": "CH3",
+     "highest": {
+      "ours": 0.088,
+      "numpy": 0.088
+     },
+     "lowest": {
+      "ours": -1.02,
+      "numpy": -1.02
+     },
+     "mean": {
+      "ours": -0.14804336947456062,
+      "numpy": -0.14804336947456215
+     },
+     "rms": {
+      "ours": 0.29622816533591584,
+      "numpy": 0.2962281653359145
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS1074Z-B.csv",
+   "maker": "Rigol",
+   "model": "DS1074Z",
+   "named_by": "file name",
+   "sha256": "ac9db1340fb8f739db295a9ec11be471f20ffe9b37048a1e6efd4820cd7a2fc0",
+   "numbers": 8,
+   "largest_difference": 6.776263578034402e-16,
+   "channels": [
+    {
+     "name": "CH3",
+     "highest": {
+      "ours": 0.00512,
+      "numpy": 0.00512
+     },
+     "lowest": {
+      "ours": -0.00476,
+      "numpy": -0.00476
+     },
+     "mean": {
+      "ours": -0.0023097080900749316,
+      "numpy": -0.0023097080900749325
+     },
+     "rms": {
+      "ours": 0.0027455651099810435,
+      "numpy": 0.00274556510998104
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS1102D-A.csv",
+   "maker": "Rigol",
+   "model": "DS1102D",
+   "named_by": "file name",
+   "sha256": "6cf29034121de447efef7bbb3fc3c4cf3aaeca77185c433a85a21d28083934c7",
+   "numbers": 16,
+   "largest_difference": 8.7938457396052e-16,
+   "channels": [
+    {
+     "name": "CH 1",
+     "highest": {
+      "ours": 8.08,
+      "numpy": 8.08
+     },
+     "lowest": {
+      "ours": 0.16,
+      "numpy": 0.16
+     },
+     "mean": {
+      "ours": 2.848563437500007,
+      "numpy": 2.8485634375
+     },
+     "rms": {
+      "ours": 3.6091114141849303,
+      "numpy": 3.6091114141849374
+     }
+    },
+    {
+     "name": "CH 2",
+     "highest": {
+      "ours": 8.4,
+      "numpy": 8.4
+     },
+     "lowest": {
+      "ours": 0.08,
+      "numpy": 0.08
+     },
+     "mean": {
+      "ours": 1.6759230790971233,
+      "numpy": 1.67592307909713
+     },
+     "rms": {
+      "ours": 2.278366157313962,
+      "numpy": 2.2783661573139566
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS1102E-B.csv",
+   "maker": "Rigol",
+   "model": "DS1102E",
+   "named_by": "file name",
+   "sha256": "3ac9430c83dbb298899bbe73ba5b284a83d680808c8cc4e54e4a5932a0b58c4b",
+   "numbers": 8,
+   "largest_difference": 2.9738116731030977e-16,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 4.48,
+      "numpy": 4.48
+     },
+     "lowest": {
+      "ours": -1.36,
+      "numpy": -1.36
+     },
+     "mean": {
+      "ours": 1.4342746373407376,
+      "numpy": 1.434274637340739
+     },
+     "rms": {
+      "ours": 3.1512007224863257,
+      "numpy": 3.151200722486326
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS1102E-D.csv",
+   "maker": "Rigol",
+   "model": "DS1102E",
+   "named_by": "file name",
+   "sha256": "95569254b9df6fadf5193bff0599de0ae1c6f56fe420dd265668620a3d05f673",
+   "numbers": 16,
+   "largest_difference": 1.3481279584734045e-15,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 4.48,
+      "numpy": 4.48
+     },
+     "lowest": {
+      "ours": -1.36,
+      "numpy": -1.36
+     },
+     "mean": {
+      "ours": 1.4916666526443614,
+      "numpy": 1.491666652644366
+     },
+     "rms": {
+      "ours": 3.152010993793586,
+      "numpy": 3.1520109937935827
+     }
+    },
+    {
+     "name": "CH2",
+     "highest": {
+      "ours": 5.6,
+      "numpy": 5.6
+     },
+     "lowest": {
+      "ours": -0.4,
+      "numpy": -0.4
+     },
+     "mean": {
+      "ours": 2.736615051443307,
+      "numpy": 2.7366150514433145
+     },
+     "rms": {
+      "ours": 3.8293515929348763,
+      "numpy": 3.8293515929348807
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS1204B-F.csv",
+   "maker": "Rigol",
+   "model": "DS1204B",
+   "named_by": "file name",
+   "sha256": "211e1daba2c899875472b3426b3fe526b189a9fc6ca7d0c9e761ad2fa89525a9",
+   "numbers": 16,
+   "largest_difference": 4.884981308350689e-15,
+   "channels": [
+    {
+     "name": "CH2",
+     "highest": {
+      "ours": 20.8,
+      "numpy": 20.8
+     },
+     "lowest": {
+      "ours": -15.6,
+      "numpy": -15.6
+     },
+     "mean": {
+      "ours": -0.2503357439064313,
+      "numpy": -0.25033574390643126
+     },
+     "rms": {
+      "ours": 15.123909022197909,
+      "numpy": 15.123909022197909
+     }
+    },
+    {
+     "name": "CH4",
+     "highest": {
+      "ours": 14.4,
+      "numpy": 14.4
+     },
+     "lowest": {
+      "ours": -16.0,
+      "numpy": -16.0
+     },
+     "mean": {
+      "ours": -0.5872000000000059,
+      "numpy": -0.5872000000000013
+     },
+     "rms": {
+      "ours": 14.6117175581792,
+      "numpy": 14.611717558179121
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS2072A-1.csv",
+   "maker": "Rigol",
+   "model": "DS2072A",
+   "named_by": "file name",
+   "sha256": "b3e22c6d9af32efc5f18506d5c6935c50a3865a086e2614a16164ba3c9d2d0e0",
+   "numbers": 16,
+   "largest_difference": 6.346549302354172e-15,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 0.328,
+      "numpy": 0.328
+     },
+     "lowest": {
+      "ours": 0.008,
+      "numpy": 0.008
+     },
+     "mean": {
+      "ours": 0.1651599999999979,
+      "numpy": 0.16515999999999997
+     },
+     "rms": {
+      "ours": 0.22266789919818555,
+      "numpy": 0.22266789919818555
+     }
+    },
+    {
+     "name": "CH2",
+     "highest": {
+      "ours": 0.312,
+      "numpy": 0.312
+     },
+     "lowest": {
+      "ours": -0.016,
+      "numpy": -0.016
+     },
+     "mean": {
+      "ours": 0.1504066666666678,
+      "numpy": 0.1504066666666667
+     },
+     "rms": {
+      "ours": 0.2138824599322412,
+      "numpy": 0.21388245993224098
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS2072A-6.csv",
+   "maker": "Rigol",
+   "model": "DS2072A",
+   "named_by": "file name",
+   "sha256": "e2621236e18090e5e1969f804b44d9cb4636763939093df4176b49746c0d16b9",
+   "numbers": 8,
+   "largest_difference": 3.0357660829594124e-15,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 0.32,
+      "numpy": 0.32
+     },
+     "lowest": {
+      "ours": -0.008,
+      "numpy": -0.008
+     },
+     "mean": {
+      "ours": 0.15244000000000102,
+      "numpy": 0.15244000000000005
+     },
+     "rms": {
+      "ours": 0.21573415739438867,
+      "numpy": 0.21573415739438867
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS2072A-9.csv",
+   "maker": "Rigol",
+   "model": "DS2072A",
+   "named_by": "file name",
+   "sha256": "777a0fa706df1a4c53b1fe7823d5e9657b1f83556831de344dd228d907b55e3b",
+   "numbers": 8,
+   "largest_difference": 1.1020596200323244e-14,
+   "channels": [
+    {
+     "name": "CH2",
+     "highest": {
+      "ours": 2.72,
+      "numpy": 2.72
+     },
+     "lowest": {
+      "ours": -2.48,
+      "numpy": -2.48
+     },
+     "mean": {
+      "ours": 0.12370900615948235,
+      "numpy": 0.12370900615948074
+     },
+     "rms": {
+      "ours": 1.4757401610062109,
+      "numpy": 1.4757401610062408
+     }
+    }
+   ]
+  },
+  {
+   "file": "rigol-DS4024-A.csv",
+   "maker": "Rigol",
+   "model": "DS4024",
+   "named_by": "file name",
+   "sha256": "8e74e0810c31156f44dd48bf24dc421005cb17e221be179d9ee3b2371864f406",
+   "numbers": 16,
+   "largest_difference": 2.4980018054066022e-15,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 3.03125,
+      "numpy": 3.03125
+     },
+     "lowest": {
+      "ours": -0.0625,
+      "numpy": -0.0625
+     },
+     "mean": {
+      "ours": 1.4806250000000027,
+      "numpy": 1.4806249999999996
+     },
+     "rms": {
+      "ours": 2.0966950195206704,
+      "numpy": 2.096695019520671
+     }
+    },
+    {
+     "name": "CH2",
+     "highest": {
+      "ours": 0.0125,
+      "numpy": 0.0125
+     },
+     "lowest": {
+      "ours": -0.00625,
+      "numpy": -0.00625
+     },
+     "mean": {
+      "ours": 7.610701107011754e-05,
+      "numpy": 7.610701107011757e-05
+     },
+     "rms": {
+      "ours": 0.0063699287042648595,
+      "numpy": 0.006369928704264828
+     }
+    }
+   ]
+  },
+  {
+   "file": "siglent-1.csv",
+   "maker": "Siglent",
+   "model": "SDS1204X-E",
+   "named_by": "header",
+   "sha256": "4dcbb58c74b56d976a2bc4f7791480e0759c953ea04af6dc7d1be6071dfa3a86",
+   "numbers": 16,
+   "largest_difference": 3.4295290184962686e-10,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 3.28,
+      "numpy": 3.28
+     },
+     "lowest": {
+      "ours": -0.08000001,
+      "numpy": -0.08000001
+     },
+     "mean": {
+      "ours": 1.6606605194754638,
+      "numpy": 1.6606605194754516
+     },
+     "rms": {
+      "ours": 2.133692053756059,
+      "numpy": 2.1336920548809446
+     }
+    },
+    {
+     "name": "CH3",
+     "highest": {
+      "ours": 3.38,
+      "numpy": 3.38
+     },
+     "lowest": {
+      "ours": -0.05999994,
+      "numpy": -0.05999994
+     },
+     "mean": {
+      "ours": 1.8826581253733528,
+      "numpy": 1.8826581253733479
+     },
+     "rms": {
+      "ours": 2.329618574845827,
+      "numpy": 2.3296185748458207
+     }
+    }
+   ]
+  },
+  {
+   "file": "siglent-2.csv",
+   "maker": "Siglent",
+   "model": "SDS1204X-E",
+   "named_by": "header",
+   "sha256": "7feee5bbff09e507f7388834391195beb01c713fa10973dddbd80e0481318bca",
+   "numbers": 24,
+   "largest_difference": 8.379041695284199e-16,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 3.36,
+      "numpy": 3.36
+     },
+     "lowest": {
+      "ours": -0.04000001,
+      "numpy": -0.04000001
+     },
+     "mean": {
+      "ours": 1.6751434242318723,
+      "numpy": 1.6751434242318721
+     },
+     "rms": {
+      "ours": 2.155563388238086,
+      "numpy": 2.155563388238086
+     }
+    },
+    {
+     "name": "CH3",
+     "highest": {
+      "ours": 3.18,
+      "numpy": 3.18
+     },
+     "lowest": {
+      "ours": -0.0999999,
+      "numpy": -0.0999999
+     },
+     "mean": {
+      "ours": 1.4424892997710994,
+      "numpy": 1.4424892997711016
+     },
+     "rms": {
+      "ours": 1.8976077149182613,
+      "numpy": 1.897607714918264
+     }
+    },
+    {
+     "name": "CH4",
+     "highest": {
+      "ours": 3.4,
+      "numpy": 3.4
+     },
+     "lowest": {
+      "ours": -0.08000001,
+      "numpy": -0.08000001
+     },
+     "mean": {
+      "ours": 1.6007153018692197,
+      "numpy": 1.6007153018692197
+     },
+     "rms": {
+      "ours": 2.2711483926431235,
+      "numpy": 2.271148392643122
+     }
+    }
+   ]
+  },
+  {
+   "file": "siglent-3.csv",
+   "maker": "Siglent",
+   "model": "SDS1204X-E",
+   "named_by": "header",
+   "sha256": "05da276dd97fc2ea675e36c824d39ef2e63a54157e2e26089fb1a298c61cb515",
+   "numbers": 128,
+   "largest_difference": 0.0,
+   "channels": [
+    {
+     "name": "D0",
+     "highest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "rms": {
+      "ours": 0.0,
+      "numpy": 0.0
+     }
+    },
+    {
+     "name": "D1",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.24320457796852646,
+      "numpy": 0.24320457796852646
+     },
+     "rms": {
+      "ours": 0.493157761744177,
+      "numpy": 0.493157761744177
+     }
+    },
+    {
+     "name": "D2",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.5,
+      "numpy": 0.5
+     },
+     "rms": {
+      "ours": 0.7071067811865476,
+      "numpy": 0.7071067811865476
+     }
+    },
+    {
+     "name": "D3",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.08869814020028616,
+      "numpy": 0.08869814020028616
+     },
+     "rms": {
+      "ours": 0.2978223299221973,
+      "numpy": 0.2978223299221973
+     }
+    },
+    {
+     "name": "D4",
+     "highest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "rms": {
+      "ours": 0.0,
+      "numpy": 0.0
+     }
+    },
+    {
+     "name": "D5",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "mean": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "rms": {
+      "ours": 1.0,
+      "numpy": 1.0
+     }
+    },
+    {
+     "name": "D6",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "mean": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "rms": {
+      "ours": 1.0,
+      "numpy": 1.0
+     }
+    },
+    {
+     "name": "D7",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "mean": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "rms": {
+      "ours": 1.0,
+      "numpy": 1.0
+     }
+    },
+    {
+     "name": "D8",
+     "highest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "rms": {
+      "ours": 0.0,
+      "numpy": 0.0
+     }
+    },
+    {
+     "name": "D9",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.13161659513590845,
+      "numpy": 0.13161659513590845
+     },
+     "rms": {
+      "ours": 0.36279001520977455,
+      "numpy": 0.36279001520977455
+     }
+    },
+    {
+     "name": "D10",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "mean": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "rms": {
+      "ours": 1.0,
+      "numpy": 1.0
+     }
+    },
+    {
+     "name": "D11",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.3319027181688128,
+      "numpy": 0.3319027181688128
+     },
+     "rms": {
+      "ours": 0.5761099879092644,
+      "numpy": 0.5761099879092644
+     }
+    },
+    {
+     "name": "D12",
+     "highest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "rms": {
+      "ours": 0.0,
+      "numpy": 0.0
+     }
+    },
+    {
+     "name": "D13",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "mean": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "rms": {
+      "ours": 1.0,
+      "numpy": 1.0
+     }
+    },
+    {
+     "name": "D14",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "mean": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "rms": {
+      "ours": 1.0,
+      "numpy": 1.0
+     }
+    },
+    {
+     "name": "D15",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "mean": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "rms": {
+      "ours": 1.0,
+      "numpy": 1.0
+     }
+    }
+   ]
+  },
+  {
+   "file": "tek-mso-analog.csv",
+   "maker": "Tektronix",
+   "model": "MSO64",
+   "named_by": "header",
+   "sha256": "b1574c7ad6353b3c6e2256c6672c3f0a913fc72728ea13a80c79e7267bc866c3",
+   "numbers": 8,
+   "largest_difference": 3.122502256758253e-14,
+   "channels": [
+    {
+     "name": "REF7",
+     "highest": {
+      "ours": 0.144,
+      "numpy": 0.144
+     },
+     "lowest": {
+      "ours": -0.152,
+      "numpy": -0.152
+     },
+     "mean": {
+      "ours": -0.002983219660094254,
+      "numpy": -0.0029832196600932115
+     },
+     "rms": {
+      "ours": 0.0875468341458476,
+      "numpy": 0.08754683414585235
+     }
+    }
+   ]
+  },
+  {
+   "file": "tek-mso-digital.csv",
+   "maker": "Tektronix",
+   "model": "MSO64",
+   "named_by": "header",
+   "sha256": "128b25f4eb0f9b104d8cd7551202d0214f89dd4972c3b7ad347dbd3785afe193",
+   "numbers": 64,
+   "largest_difference": 2.220446049250313e-16,
+   "channels": [
+    {
+     "name": "REF1_D7",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.5454181673123433,
+      "numpy": 0.545418167312343
+     },
+     "rms": {
+      "ours": 0.7385243173466554,
+      "numpy": 0.7385243173466551
+     }
+    },
+    {
+     "name": "REF1_D6",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.5434173669902136,
+      "numpy": 0.5434173669902135
+     },
+     "rms": {
+      "ours": 0.7371684793791807,
+      "numpy": 0.7371684793791806
+     }
+    },
+    {
+     "name": "REF1_D5",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.5490196078921766,
+      "numpy": 0.5490196078921764
+     },
+     "rms": {
+      "ours": 0.7409585736680403,
+      "numpy": 0.7409585736680401
+     }
+    },
+    {
+     "name": "REF1_D4",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.52901160467088,
+      "numpy": 0.5290116046708799
+     },
+     "rms": {
+      "ours": 0.7273318394452976,
+      "numpy": 0.7273318394452974
+     }
+    },
+    {
+     "name": "REF1_D3",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.5326130457509135,
+      "numpy": 0.5326130457509134
+     },
+     "rms": {
+      "ours": 0.7298034295280569,
+      "numpy": 0.7298034295280568
+     }
+    },
+    {
+     "name": "REF1_D2",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.5446178471834915,
+      "numpy": 0.5446178471834913
+     },
+     "rms": {
+      "ours": 0.7379822810769182,
+      "numpy": 0.737982281076918
+     }
+    },
+    {
+     "name": "REF1_D1",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.5318127251218616,
+      "numpy": 0.5318127251218614
+     },
+     "rms": {
+      "ours": 0.7292549109343465,
+      "numpy": 0.7292549109343464
+     }
+    },
+    {
+     "name": "REF1_D0",
+     "highest": {
+      "ours": 1.0,
+      "numpy": 1.0
+     },
+     "lowest": {
+      "ours": 0.0,
+      "numpy": 0.0
+     },
+     "mean": {
+      "ours": 0.541016407103858,
+      "numpy": 0.5410164071038579
+     },
+     "rms": {
+      "ours": 0.7355381751505886,
+      "numpy": 0.7355381751505886
+     }
+    }
+   ]
+  },
+  {
+   "file": "tek-tds-0001.csv",
+   "maker": "Tektronix",
+   "model": "TDS (model not in the file)",
+   "named_by": "file name",
+   "sha256": "451bbc36fb84287f7166e2cdb6f9164977b35f3033b6aa53d978c054a3a20218",
+   "numbers": 2,
+   "largest_difference": 0.0,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 2.48,
+      "numpy": 2.48
+     }
+    }
+   ]
+  },
+  {
+   "file": "tek-tds-0027.csv",
+   "maker": "Tektronix",
+   "model": "TDS (model not in the file)",
+   "named_by": "file name",
+   "sha256": "cabdf456a4338154ddbdc8fc77ce6a878723030830a90d8fa7d28037b5b42c77",
+   "numbers": 2,
+   "largest_difference": 0.0,
+   "channels": [
+    {
+     "name": "CH1",
+     "highest": {
+      "ours": 2.48,
+      "numpy": 2.48
+     }
+    }
+   ]
+  }
+ ]
+}

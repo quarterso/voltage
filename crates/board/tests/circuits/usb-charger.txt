@@ -1,0 +1,50 @@
+// USB-C socket, protection and a battery charger.
+place Connector:USB_C_Receptacle_USB2.0_16P at 50.8,88.9
+place R at 88.9,101.6 value 5.1k
+place R at 99.06,101.6 value 5.1k
+place Power_Protection:USBLC6-2SC6 at 127,104.14
+place Battery_Management:MCP73831-2-OT at 177.8,73.66
+place C at 152.4,78.74 value 4.7u/10V
+place C at 203.2,78.74 value 4.7u/10V
+place R at 160.02,88.9 value 2k
+place R at 195.58,50.8 value 470
+place LED at 195.58,93.98 rotate 90 value red
+place Conn_2 at 223.52,68.58 value LiPo
+place Conn_4 at 165.1,127 value USB
+wire J1.CC1 R1.1
+wire J1.CC2 R2.1
+power GND at R1.2
+power GND at R2.2
+power GND at J1.A1
+label VBUS at J1.A4
+label VBUS at U2.4
+label VBUS at C1.1
+power PWR_FLAG at C1.1
+power GND at C1.2
+power PWR_FLAG at C1.2
+power GND at U2.2
+power GND at C2.2
+wire U2.3 C2.1
+wire C2.1 J2.1
+power GND at J2.2
+wire U2.PROG R3.1
+power GND at R3.2
+label VBUS at R4.1
+wire R4.2 D1.A
+label STAT at D1.K
+label STAT at U2.STAT
+wire J1.A6 J1.B6
+wire J1.A7 J1.B7
+wire J1.A6 U1.3
+wire J1.A7 U1.1
+power GND at U1.2
+label VBUS at U1.5
+label DP at U1.4
+label DM at U1.6
+label DP at J3.1
+label DM at J3.2
+label VBUS at J3.3
+power GND at J3.4
+no-connect J1.A8
+no-connect J1.B8
+power GND at J1.SH

@@ -1,0 +1,6 @@
+parallel RLC driven by a current
+I1 0 out DC 0 AC 1
+R1 out 0 10k
+L1 out 0 1m
+C1 out 0 10n
+.noise V(out) I1 dec 10 1 1meg

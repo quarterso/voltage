@@ -1,0 +1,8 @@
+# Amplifier for 2.45 GHz (made up)
+S11 <= -10 dB 2.4..2.5 GHz [RF-001]
+VSWR1 <= 1.5 2.4..2.5 GHz
+return loss S22 >= 12 dB 2.4..2.5 GHz
+S21 >= 12 dB 2.4..2.5 GHz [RF-002]
+flatness S21 <= 1 dB 2.4..2.5 GHz
+S21 within 0.5 dB 2..3 GHz
+mu > 1 all

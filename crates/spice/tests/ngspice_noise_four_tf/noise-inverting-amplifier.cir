@@ -1,0 +1,6 @@
+inverting amplifier, ideal op amp
+V1 in 0 DC 0 AC 1
+R1 in m 1k
+R2 m out 10k
+E1 out 0 0 m 1Meg
+.noise V(out) V1 dec 10 1 1meg

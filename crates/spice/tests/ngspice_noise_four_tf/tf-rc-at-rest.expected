@@ -1,0 +1,3 @@
+gain	0.9	rel	0.001
+rin	10000.0	rel	0.001
+rout	900.0	rel	0.001

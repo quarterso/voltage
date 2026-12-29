@@ -1,0 +1,16 @@
+* Discrete parts, in sections: .lib discrete.lib DIODE, .lib discrete.lib BJT, .lib discrete.lib ZENER.
+* Every parameter set here is one that is already in this repository:
+*   1N4148 and the zener: tools/check/spice_against_ngspice.py (MODELS)
+*   2N3904: crates/spice/src/device.rs, the test the_same_numbers_as_ngspice (the Is=6.734f set, as in the
+*   OrCAD/PSpice bipolar library). Written in femtoamps on purpose: a reader that takes "f" wrong is 1e15 out.
+.lib DIODE
+.model 1N4148 D(IS=2.52E-9 RS=0.568 N=1.752 CJO=4E-12 M=0.4 TT=20E-9 BV=110 IBV=100E-9)
+.endl DIODE
+.lib BJT
+.model Q2N3904 NPN(IS=6.734f XTI=3 EG=1.11 VAF=74.03 BF=416.4 NE=1.259 ISE=6.734f IKF=66.78m XTB=1.5 BR=0.7371 NC=2
++ ISC=0 IKR=0 RC=1 CJC=3.638p MJC=0.3085 VJC=0.75 FC=0.5 CJE=4.493p MJE=0.2593 VJE=0.75 TR=239.5n TF=301.2p ITF=0.4
++ VTF=4 XTF=2 RB=10)
+.endl BJT
+.lib ZENER
+.model ZEN D(IS=1E-14 RS=5 BV=5.1 IBV=5M CJO=100P)
+.endl ZENER

@@ -1,0 +1,10 @@
+a .func and a parameter inside a subcircuit
+V1 in 0 0.3
+X1 in out gainstage g=4
+X2 in out2 gainstage
+R1 out 0 10k
+R2 out2 0 10k
+.include parts.inc
+.dc V1 -1 1 0.5
+.print dc v(out) v(out2)
+.end

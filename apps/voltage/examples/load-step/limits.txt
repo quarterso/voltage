@@ -1,0 +1,5 @@
+# Load step on 3V3
+accuracy 0.1 %
+3V3 dip <= 100 mV
+3V3 recover <= 300 us
+3V3 recover <= 385 us

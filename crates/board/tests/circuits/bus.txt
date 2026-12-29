@@ -1,0 +1,47 @@
+// Two voltages on one bus, and a sensor.
+place Interface:PCA9306 at 127,76.2 name U2
+place Sensor_Humidity:SHTC3 at 200.66,76.2 name U1
+value U1 SHTC3
+no-connect U1.5
+power +3V3 at U1.1
+power GND at U1.4
+label SDA_3V3 at U1.SDA turn 180
+label SCL_3V3 at U1.SCL turn 180
+place R at 162.56,60.96 name R1 value 4k7
+place R at 170.18,60.96 name R2 value 4k7
+power +3V3 at R1.1
+power +3V3 at R2.1
+wire U2.6 R1.2
+wire U2.5 R2.2
+label SCL_3V3 at U2.6
+label SDA_3V3 at U2.5
+power GND at U2.1
+place R at 147.32,50.8 turn 90 name R5 value 200k
+wire U2.8 U2.7 R5.1
+power +3V3 at R5.2
+power +1V8 at U2.2
+place C at 111.76,60.96 name C1 value 100n
+power +1V8 at C1.1
+power GND at C1.2
+place R at 93.98,60.96 name R3 value 4k7
+place R at 86.36,60.96 name R4 value 4k7
+power +1V8 at R3.1
+power +1V8 at R4.1
+wire U2.3 R3.2
+wire U2.4 R4.2
+label SCL at U2.3 turn 180
+label SDA at U2.4 turn 180
+place Conn_4 at 45.72,76.2 turn 180 name J1 value MCU
+label SDA at J1.1
+label SCL at J1.2
+power +1V8 at J1.3
+power GND at J1.4
+place Conn_2 at 45.72,104.14 turn 180 name J2 value 3V3
+power +3V3 at J2.1
+power GND at J2.2
+power PWR_FLAG at J2.1
+power PWR_FLAG at J2.2
+power PWR_FLAG at J1.3
+place C at 220.98,76.2 name C2 value 100n
+power +3V3 at C2.1
+power GND at C2.2

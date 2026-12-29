@@ -1,0 +1,6 @@
+sine of 2 V cut at plus and minus 1 V
+V1 in 0 SIN(0 2 1k)
+B1 out 0 V=max(-1,min(1,V(in)))
+R1 out 0 1k
+.tran 1u 10m 0 1u
+.four 1k V(out)

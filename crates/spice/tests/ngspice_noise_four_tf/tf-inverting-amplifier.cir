@@ -1,0 +1,7 @@
+inverting amplifier, A 1e5, Ro 100
+V1 in 0 0
+R1 in m 1k
+R2 m out 10k
+E1 e 0 0 m 1e5
+Ro e out 100
+.tf V(out) V1

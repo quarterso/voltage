@@ -1,0 +1,9 @@
+level 1 MOSFET as a switch
+Vdd vdd 0 5
+Vg g 0 0
+RD vdd d 1k
+M1 d g 0 0 NSW W=20u L=1u
+.include parts.inc
+.dc Vg 0 5 0.25
+.print dc v(d) i(Vdd)
+.end

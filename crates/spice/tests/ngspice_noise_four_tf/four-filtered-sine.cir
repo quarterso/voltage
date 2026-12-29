@@ -1,0 +1,6 @@
+sine through an RC low-pass
+V1 in 0 SIN(0 1 1k)
+R1 in out 1k
+C1 out 0 159.154943n
+.tran 1u 30m 0 1u
+.four 1k V(out)

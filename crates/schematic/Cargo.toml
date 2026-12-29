@@ -1,0 +1,12 @@
+[package]
+name = "quarter-schematic"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Circuit drawings: reads and writes LTspice's .asc files, knows the parts, and turns a drawing into a netlist."
+
+[dependencies]
+
+[dev-dependencies]
+quarter-spice = { path = "../spice" }

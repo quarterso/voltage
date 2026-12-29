@@ -1,0 +1,7 @@
+common emitter, base held by a voltage
+Vcc c 0 5
+V1 b 0 DC 0.65 AC 1
+RC c out 1k
+Q1 out b 0 QN
+.model QN NPN(Is=1e-14 Bf=100)
+.noise V(out) V1 dec 10 1 1meg

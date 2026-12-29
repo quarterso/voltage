@@ -1,0 +1,53 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: level 1 mosfet as a switch, ngspice with tight limits
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 21
+             level 1 mosfet as a switch, ngspice with tight limits
+             DC transfer characteristic  Sun Dec 20 20:37:56  2026
+--------------------------------------------------------------------------------
+Index   v-sweep         v(d)            vdd#branch      
+--------------------------------------------------------------------------------
+0	0.000000e+00	5.000000e+00	-1.50002e-14	
+1	2.500000e-01	5.000000e+00	-1.50002e-14	
+2	5.000000e-01	5.000000e+00	-1.50002e-14	
+3	7.500000e-01	4.996700e+00	-3.29964e-06	
+4	1.000000e+00	4.881669e+00	-1.18331e-04	
+5	1.250000e+00	4.605945e+00	-3.94055e-04	
+6	1.500000e+00	4.178338e+00	-8.21662e-04	
+7	1.750000e+00	3.612030e+00	-1.38797e-03	
+8	2.000000e+00	2.923601e+00	-2.07640e-03	
+9	2.250000e+00	2.131888e+00	-2.86811e-03	
+10	2.500000e+00	1.410851e+00	-3.58915e-03	
+11	2.750000e+00	1.133505e+00	-3.86649e-03	
+12	3.000000e+00	9.715525e-01	-4.02845e-03	
+13	3.250000e+00	8.581990e-01	-4.14180e-03	
+14	3.500000e+00	7.722527e-01	-4.22775e-03	
+15	3.750000e+00	7.039485e-01	-4.29605e-03	
+16	4.000000e+00	6.479227e-01	-4.35208e-03	
+17	4.250000e+00	6.009006e-01	-4.39910e-03	
+18	4.500000e+00	5.607351e-01	-4.43926e-03	
+19	4.750000e+00	5.259428e-01	-4.47406e-03	
+20	5.000000e+00	4.954578e-01	-4.50454e-03	
+
+
+Total analysis time (seconds) = 7.8627E-05
+
+Total elapsed time (seconds) = 0.001 
+
+Total DRAM available = 20002.309 MB.
+DRAM currently available = 2574.137 MB.
+Maximum ngspice program size =   22.156 MB.
+Current ngspice program size =   14.215 MB.
+
+Shared ngspice pages =   12.320 MB.
+Text (code) pages =    6.406 MB.
+Stack = 0 bytes.
+Library pages =    1.945 MB.
+

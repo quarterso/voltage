@@ -1,0 +1,9 @@
+zener regulator
+Vs a 0 0
+R1 a out 470
+D1 0 out ZEN
+RL out 0 2k
+.lib discrete.lib ZENER
+.dc Vs 0 12 1
+.print dc v(out) i(Vs)
+.end

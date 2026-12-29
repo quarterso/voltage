@@ -1,0 +1,4 @@
+one resistor, its own thermal noise
+I1 0 out DC 0 AC 1
+R1 out 0 1k
+.noise V(out) I1 dec 10 1 1meg

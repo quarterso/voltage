@@ -1,0 +1,34 @@
+Voltage: number the parts (about ten minutes)
+
+What it does: every part on a drawing gets a name like R1, C3, U2. Parts that
+already have a number keep it. Parts that show R? or C? get the next free one.
+
+1. Open the folder "example". It has a drawing, example.kicad_sch, with five
+   parts: one has a number (R7) and four still show R? or C?.
+2. Start Voltage.exe. Choose New / Open and open example.kicad_sch.
+3. Click the small # button in the top bar (next to Undo and Redo).
+   The four parts that had a ? get numbers. R7 stays R7. The new ones go
+   after the highest number, so the new resistors are R8 and R9, and the
+   capacitors are C1 and C2.
+   The order is: top row first, left to right, then the next row down.
+4. Press Undo. The numbers go back to R? and C?. Click # again.
+5. Press Ctrl+Shift+P, type "annotate all", press Enter. Now every part is
+   numbered again from 1, in page order: R1, R2, C1 on the top row, then R3
+   and C2 on the row below.
+   Use this only when you want a fresh start. Undo takes it back.
+
+On the command line (open a terminal in the folder "cli"):
+
+   voltage annotate ..\example\example.kicad_sch --dry-run
+       says what would change. Writes nothing.
+   voltage annotate ..\example\example.kicad_sch
+       does it. The old file is kept beside it as example.kicad_sch.before.
+   voltage annotate ..\example\example.kicad_sch --all --dry-run
+       what a fresh start would do.
+
+If two parts have the same number (two R3), Voltage says FAIL, names both, and
+changes nothing. "--all" ends it by numbering every part again.
+
+The order is a choice: sheet by sheet (the first sheet, then the sheets it
+shows), and on a sheet from top to bottom, one row at a time, left to right.
+Tell me if you want KiCad's other order (column by column).

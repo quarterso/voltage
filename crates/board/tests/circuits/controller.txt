@@ -1,0 +1,57 @@
+// A small controller with crystal, reset and SWD.
+place MCU_ST_STM32G0:STM32G030F6Px at 139.7,88.9 name U1
+place Device:Crystal_GND24 at 88.9,88.9 name Y1
+place Switch:SW_Push at 88.9,50.8 name SW1
+place Connector:Conn_ARM_SWD_TagConnect_TC2030-NL at 208.28,88.9 name J1
+wire U1.2 Y1.3
+place C at 78.74,106.68 name C1 value 12p
+place C at 99.06,106.68 name C2 value 12p
+wire Y1.1 C1.1
+wire Y1.3 C2.1
+label XO at Y1.1
+label XO at U1.3
+power GND at C1.2
+power GND at C2.2
+power GND at Y1.2
+place C at 154.94,50.8 name C3 value 100n
+place C at 165.1,50.8 name C4 value 4u7
+wire U1.VDD C3.1 C4.1
+power +3V3 at C4.1
+power GND at C3.2
+power GND at C4.2
+power GND at U1.VSS
+place R at 101.6,38.1 name R1 value 10k
+place C at 104.14,60.96 name C5 value 100n
+power +3V3 at R1.1
+wire R1.2 SW1.2
+wire SW1.2 C5.1
+wire C5.1 U1.NRST
+power GND at SW1.1
+power GND at C5.2
+label NRST at C5.1
+label NRST at J1.3
+wire U1.PA13 J1.SWDIO
+label SWCLK at U1.19
+label SWCLK at J1.SWCLK
+power +3V3 at J1.1
+power GND at J1.5
+no-connect J1.6
+place R at 187.96,71.12 turn 90 name R2 value 1k
+place LED at 203.2,63.5 name D1 value red
+wire U1.PA0 R2.1
+wire R2.2 D1.A
+power GND at D1.K
+power PWR_FLAG at C4.1
+power PWR_FLAG at C4.2
+no-connect U1.1
+no-connect U1.20
+no-connect U1.8
+no-connect U1.9
+no-connect U1.10
+no-connect U1.11
+no-connect U1.12
+no-connect U1.13
+no-connect U1.14
+no-connect U1.15
+no-connect U1.16
+no-connect U1.17

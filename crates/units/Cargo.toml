@@ -1,0 +1,9 @@
+[package]
+name = "quarter-units"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Numbers with units for the Quarter apps: read what a person types, refuse what does not fit, and write it as an engineer would."
+
+[dependencies]

@@ -1,0 +1,11 @@
+non-inverting amp, gain 11
+Vcc vcc 0 15
+Vee vee 0 -15
+Vin in 0 0.2
+X1 in inv vcc vee out ua741
+R1 inv 0 10k
+R2 inv out 100k
+.include ua741.lib
+.dc Vin -1 1 0.5
+.print dc v(out) i(Vcc)
+.end

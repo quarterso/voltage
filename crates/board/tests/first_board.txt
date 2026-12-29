@@ -1,0 +1,28 @@
+// 5 V in, 3.3 V out, with an LED on the output.
+// C2: the AMS1117 data sheet (Advanced Monolithic Systems), page 4, "Stability", requires an output capacitor and names
+// 22 uF solid tantalum for all operating conditions. It gives no value for ceramic capacitors. Page 2: the 3.3 V version
+// is specified from 4.75 V in. https://www.mikrocontroller.net/attachment/493015/AMS1117.pdf
+place Conn_2 at 63.5,76.2 mirror y value "5 V in" footprint Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical
+place Regulator at 101.6,76.2 value AMS1117-3.3 footprint Package_TO_SOT_SMD:SOT-223-3_TabPin2
+place C at 86.36,85.09 value 10uF footprint Capacitor_SMD:C_0805_2012Metric
+place C_Polarized at 116.84,85.09 reference C2 value 22uF footprint Capacitor_Tantalum_SMD:CP_EIA-6032-28_Kemet-C
+place R at 132.08,85.09 value 1k footprint Resistor_SMD:R_0603_1608Metric
+place LED at 132.08,95.25 rotate 90 value green footprint LED_SMD:LED_0603_1608Metric
+place Conn_2 at 152.4,76.2 value "3.3 V out" footprint Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical
+wire J1.1 U1.VIN
+wire C1.1 86.36,76.2
+wire U1.VOUT J2.1
+wire C2.1 116.84,76.2
+wire R1.1 132.08,76.2
+wire R1.2 D1.A
+power +5V at 81.28,76.2
+power PWR_FLAG at 71.12,76.2
+power +3V3 at 124.46,76.2
+power GND at 101.6,104.14
+wire U1.GND 101.6,104.14
+wire C1.2 86.36,101.6 101.6,101.6
+wire C2.2 116.84,101.6 101.6,101.6
+wire D1.K 132.08,101.6 116.84,101.6
+wire J1.2 71.12,78.74 71.12,101.6 86.36,101.6
+wire J2.2 144.78,78.74 144.78,101.6 132.08,101.6
+power PWR_FLAG at 78.74,101.6

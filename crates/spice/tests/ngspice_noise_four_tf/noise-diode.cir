@@ -1,0 +1,5 @@
+diode at 1 mA, shot noise
+I1 0 out DC 1m AC 1
+D1 out 0 DX
+.model DX D(Is=1e-14)
+.noise V(out) I1 dec 10 1 1meg

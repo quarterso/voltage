@@ -1,0 +1,30 @@
+# Made-up data, to try `voltage converter` on. Not a real board, and no real part.
+name 12 V to 3.3 V buck, 5 A (made-up data)
+
+vin 10.8..13.2 V nominal 12 V
+vout 3.3 V ±2 %
+rated 5 A
+
+efficiency >= 75 % at 0.1 A
+efficiency >= 90 % at 2.5 A
+efficiency >= 90 % at 5 A
+efficiency >= 80 % from 0.5 A to 5 A
+line regulation <= 0.5 %
+load regulation <= 1 %
+phase margin >= 45 °
+gain margin >= 10 dB
+inrush <= 3 A
+soft-start 2..6 ms
+start overshoot <= 5 %
+ripple <= 50 mV sim vpp
+switch rating 30 V
+dead time 10..60 ns
+
+accuracy vin 0.05 % iin 0.2 % vout 0.05 % iout 0.2 %
+
+file table efficiency.csv
+file loop loop.csv phase margin
+file start start.csv output VOUT input I(VIN) from EN
+file ripple ripple.csv output VOUT bandwidth 20 MHz
+file switch switch.csv node SW probe x10 gate HS LS
+file simulation output-filter.asc

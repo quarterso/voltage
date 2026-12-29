@@ -1,0 +1,38 @@
+[package]
+name = "voltage"
+version = "0.1.13"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+quarter-explain = { path = "../../crates/explain" }
+quarter-shell = { workspace = true }
+quarter-engine = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+quarter-report = { path = "../../crates/report" }
+quarter-fit = { path = "../../crates/fit" }
+quarter-board = { path = "../../crates/board" }
+quarter-chip = { path = "../../crates/chip" }
+quarter-plan = { path = "../../crates/plan" }
+quarter-schematic = { path = "../../crates/schematic" }
+quarter-gerber = { path = "../../crates/gerber" }
+quarter-spice = { path = "../../crates/spice" }
+quarter-wave = { path = "../../crates/wave" }
+# The handover to Entropy. It needs only shell and versions, so there is no circle.
+quarter-link = { path = "../../crates/link" }
+# The server for agents (`voltage mcp`).
+quarter-mcp = { path = "../../crates/mcp" }
+
+[dev-dependencies]
+ttf-parser = "0.25"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[lib]
+name = "voltage"
+path = "src/lib.rs"
+
+[[bin]]
+name = "voltage"
+path = "src/main.rs"

@@ -1,0 +1,9 @@
+[package]
+name = "quarter-fit"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "A curve through measured points, with the standard error of each number, held to NIST's certified values. Used by Entropy and Voltage."
+
+[dependencies]

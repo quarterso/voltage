@@ -1,0 +1,7 @@
+# Oscillator, 100 MHz (made up)
+carrier 100 MHz
+L <= -95 dBc/Hz at 100 Hz
+L <= -145 dBc/Hz 1..40 MHz
+spur <= -80 dBc all
+integrated <= -75 dBc 12 kHz..20 MHz
+jitter <= 300 fs 12 kHz..20 MHz

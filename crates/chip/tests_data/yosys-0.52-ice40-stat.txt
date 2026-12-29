@@ -1,0 +1,44 @@
+ABC: Warning: The network is combinational.
+2.48. Printing statistics.
+
+=== counter ===
+
+   Number of wires:                  9
+   Number of wire bits:             12
+   Number of public wires:           9
+   Number of public wire bits:      12
+   Number of ports:                  3
+   Number of port bits:              6
+   Number of memories:               0
+   Number of memory bits:            0
+   Number of processes:              0
+   Number of cells:                 10
+     SB_CARRY                        2
+     SB_DFFSR                        4
+     SB_LUT4                         4
+
+2.49. Executing CHECK pass (checking for obvious problems).
+Checking module counter...
+Found and reported 0 problems.
+
+3. Printing statistics.
+
+=== counter ===
+
+   Number of wires:                  9
+   Number of wire bits:             12
+   Number of public wires:           9
+   Number of public wire bits:      12
+   Number of ports:                  3
+   Number of port bits:              6
+   Number of memories:               0
+   Number of memory bits:            0
+   Number of processes:              0
+   Number of cells:                 10
+     SB_CARRY                        2
+     SB_DFFSR                        4
+     SB_LUT4                         4
+
+End of script. Logfile hash: af8d502029, CPU: user 0.19s system 0.01s, MEM: 28.55 MB peak
+Yosys 0.52 (git sha1 fee39a3284c90249e1d9684cf6944ffbbcbb8f90)
+Time spent: 63% 21x read_verilog (0 sec), 8% 1x abc9_exe (0 sec), ...

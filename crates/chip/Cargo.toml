@@ -1,0 +1,9 @@
+[package]
+name = "quarter-chip"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Verilog, SystemVerilog and VHDL: what is in a folder, which of it are tests, and running them with the simulator on this computer. The simulators are separate programs."
+
+[dependencies]

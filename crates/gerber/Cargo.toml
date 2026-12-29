@@ -1,0 +1,9 @@
+[package]
+name = "quarter-gerber"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Gerber and Excellon files as a board maker gets them, read and checked before the order: the outline, the drill sizes, the smallest track and gap, and the layers that are missing. No other crates."
+
+[dependencies]

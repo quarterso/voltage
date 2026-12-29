@@ -1,0 +1,7 @@
+common source, load resistor
+Vdd d 0 5
+V1 g 0 3
+Rd d out 1k
+M1 out g 0 0 N W=10u L=1u
+.model N NMOS(Vto=1 Kp=100u)
+.tf V(out) V1

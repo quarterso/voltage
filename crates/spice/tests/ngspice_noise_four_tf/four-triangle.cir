@@ -1,0 +1,5 @@
+triangle wave, 0.2 us flat top (ngspice reads a pulse width of 0 as its default, so a pulse with none is not the same circuit there)
+V1 out 0 PULSE(-1 1 0 0.4999m 0.4999m 0.2u 1m)
+R1 out 0 1k
+.tran 1u 10m 0 1u
+.four 1k V(out)

@@ -1,0 +1,23 @@
+Voltage: use a maker's SPICE model. Ten minutes. Not tried on a real board.
+
+You need: this folder, and Voltage.exe from the folder above it.
+
+1. Open Voltage.exe. Choose Open, and pick bjt-bias.asc in this folder.
+2. Press F5. Look at the tab under the sheet. It says "Models used".
+   It names the file discrete.lib and the model Q2N3904, with its line.
+   V(b) should be about 1.96 V, V(c) about 6.08 V, V(e) about 1.27 V when the supply is 12 V.
+   (ngspice 45.2 gives 1.963 V, 6.082 V, 1.272 V for a 12 V sweep point.)
+3. Open inverting-amp.asc and press F5. The amplifier is a uA741 macro-model from ua741.lib.
+   V(out) should be near -1.0 V for 0.1 V in (gain -10). Models used names ua741.lib and the subcircuit ua741.
+4. Make Voltage refuse something. In bjt-bias.asc, click the text ".lib discrete.lib BJT" and change BJT to MOSFET.
+   Press F5. The run says there is no section MOSFET in discrete.lib, and no curve is drawn.
+   Put BJT back.
+5. Make a model it does not work out. Add this line as a text command on the sheet:
+   .model BIG NPN(LEVEL=4 IS=1e-14)
+   Then change the value of Q1 to BIG and press F5. The run says Not checked: level 4 of a bipolar transistor,
+   with the line, and no curve is drawn. Nothing was guessed.
+6. Open parts.inc in a text editor. It holds a level 1 MOSFET, a .func and a subcircuit with params:.
+   Add the text command ".include parts.inc" to any drawing and use NSW as the value of a MOSFET.
+
+What to tell us: did Models used say what you expected? Did a refusal say clearly what was wrong?
+ua741.lib was written out by hand from the 1974 paper of Boyle and others. It is not a maker's file.

@@ -1,0 +1,4 @@
+# Power plan of the example board: what each rail should be, and what feeds it.
+rail 3V3  3.3 V ±3 %  max 450 mA  from 5V0
+rail 1V2  1.2 V ±2 %  max 300 mA  from 3V3  efficiency 85 %
+supply 5V0  5.0 V  max 1.5 A

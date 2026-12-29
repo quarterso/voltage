@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = [
+    "apps/voltage",
+    "apps/voltage-ui",
+    "crates/account",
+    "crates/board",
+    "crates/chip",
+    "crates/engine",
+    "crates/explain",
+    "crates/fit",
+    "crates/gerber",
+    "crates/kit",
+    "crates/link",
+    "crates/mcp",
+    "crates/plan",
+    "crates/report",
+    "crates/schematic",
+    "crates/serial",
+    "crates/serial-ui",
+    "crates/settings",
+    "crates/shell",
+    "crates/solid",
+    "crates/spice",
+    "crates/units",
+    "crates/versions",
+    "crates/wave",
+]
+
+[workspace.package]
+version = "0.0.5"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+quarter-engine = { path = "crates/engine" }
+quarter-shell = { path = "crates/shell" }
+
+[profile.release]
+strip = true
+lto = "thin"
+# One unit per crate: the compiler sees a whole crate at once, so the programs are smaller and no slower. Builds take longer.
+codegen-units = 1

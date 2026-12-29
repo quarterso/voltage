@@ -1,0 +1,9 @@
+[package]
+name = "quarter-serial"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "What a board says over its serial line, as numbers over time. It reads the ways in which people print: names with values, rows with commas, and what the plotters of Arduino and Teleplot read."
+
+[dependencies]

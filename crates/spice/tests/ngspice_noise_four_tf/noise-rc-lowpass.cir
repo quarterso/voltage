@@ -1,0 +1,5 @@
+RC low-pass: 4kTR over 1+x^2, kT/C in total
+V1 in 0 DC 0 AC 1
+R1 in out 1k
+C1 out 0 1u
+.noise V(out) V1 dec 10 1 1meg

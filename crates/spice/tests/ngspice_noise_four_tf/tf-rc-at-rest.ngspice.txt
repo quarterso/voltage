@@ -1,0 +1,31 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: rc network at rest, the capacitor is open
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 1
+Transfer function information:
+transfer_function = 9.000000e-01
+output_impedance_at_v(out) = 9.000000e+02
+v1#input_impedance = 1.000000e+04
+
+
+Total analysis time (seconds) = 3.1552E-05
+
+Total elapsed time (seconds) = 0.001 
+
+Total DRAM available = 20002.309 MB.
+DRAM currently available = 12885.402 MB.
+Maximum ngspice program size =   22.160 MB.
+Current ngspice program size =   14.188 MB.
+
+Shared ngspice pages =   12.305 MB.
+Text (code) pages =    6.406 MB.
+Stack = 0 bytes.
+Library pages =    1.949 MB.
+

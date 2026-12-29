@@ -1,0 +1,9 @@
+[package]
+name = "quarter-board"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Schematics of real boards in KiCad's own format: read and written with nothing lost, drawn by commands, checked, and followed net by net."
+
+[dependencies]

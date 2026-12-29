@@ -1,0 +1,3 @@
+# 3.3 V rail, made up for the example
+CH1 mean 3.2..3.4 V
+CH1 peak to peak <= 0.1 V

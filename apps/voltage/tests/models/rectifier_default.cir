@@ -1,0 +1,9 @@
+half-wave rectifier, ngspice defaults
+Vs a 0 SIN(0 5 1k)
+D1 a out 1N4148
+C1 out 0 1u
+RL out 0 1k
+.lib discrete.lib DIODE
+.tran 20u 3m
+.print tran v(out) v(a)
+.end

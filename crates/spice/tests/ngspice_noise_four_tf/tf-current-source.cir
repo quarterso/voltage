@@ -1,0 +1,6 @@
+current source in, gain in V per A
+I1 0 a 1m
+R1 a 0 2k
+R2 a out 3k
+R3 out 0 5k
+.tf V(out) I1

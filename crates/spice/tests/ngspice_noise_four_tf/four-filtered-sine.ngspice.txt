@@ -1,0 +1,54 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: sine through an rc low-pass
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+Initial Transient Solution
+--------------------------
+
+Node                                   Voltage
+----                                   -------
+in                                           0
+out                                          0
+v1#branch                                    0
+
+
+No. of Data Rows : 30009
+Fourier analysis for v(out):
+  No. Harmonics: 10, THD: 6.25477e-11 %, Gridsize: 200, Interpolation Degree: 1
+
+Harmonic Frequency   Magnitude   Phase       Norm. Mag   Norm. Phase
+-------- ---------   ---------   -----       ---------   -----------
+ 0       0           2.90434e-14 0           0           0          
+ 1       1000        0.707104    -45         1           0          
+ 2       2000        5.61733e-14 139.724     7.94413e-14 184.724    
+ 3       3000        1.06992e-13 -173.95     1.51311e-13 -128.95    
+ 4       4000        2.88584e-13 152.011     4.08122e-13 197.011    
+ 5       5000        7.93545e-14 -154.65     1.12225e-13 -109.65    
+ 6       6000        2.38911e-13 -140.32     3.37873e-13 -95.324    
+ 7       7000        1.36181e-13 -91.308     1.9259e-13  -46.307    
+ 8       8000        9.70481e-14 -28.396     1.37247e-13 16.6041    
+ 9       9000        7.99118e-14 -136.75     1.13013e-13 -91.755    
+
+
+
+
+Total analysis time (seconds) = 0.0339497
+
+Total elapsed time (seconds) = 0.035 
+
+Total DRAM available = 20002.309 MB.
+DRAM currently available = 12887.379 MB.
+Maximum ngspice program size =   22.848 MB.
+Current ngspice program size =   15.098 MB.
+
+Shared ngspice pages =   12.527 MB.
+Text (code) pages =    6.406 MB.
+Stack = 0 bytes.
+Library pages =    2.637 MB.
+

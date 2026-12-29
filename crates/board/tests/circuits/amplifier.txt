@@ -1,0 +1,40 @@
+// An amplifier with two supplies, its chip in three pieces.
+place Amplifier_Operational:TL072 at 101.6,76.2 name U1
+place Amplifier_Operational:TL072 at 101.6,127 name U1 unit 2
+place Amplifier_Operational:TL072 at 180.34,76.2 name U1 unit 3
+value U1 TL072CDR
+place Conn_3 at 40.64,73.66 turn 180 name J1 value POWER
+power +12V at J1.1
+power GND at J1.2
+power -12V at J1.3
+place Conn_2 at 40.64,101.6 turn 180 name J2 value IN
+place C at 58.42,73.66 turn 90 name C1 value 1u
+wire J2.1 C1.1
+power GND at J2.2
+place R at 71.12,81.28 name R1 value 100k
+wire C1.2 U1.3
+wire R1.1 C1.2
+power GND at R1.2
+place R at 101.6,91.44 turn 90 name R3 value 10k
+place R at 88.9,99.06 name R2 value 1k
+wire U1.2 R3.1
+wire R3.2 U1.1
+wire R2.1 R3.1
+power GND at R2.2
+label OUT at U1.1
+place Conn_2 at 142.24,76.2 name J3 value OUT
+wire U1.1 J3.1
+power GND at J3.2
+wire U1.6 U1.7
+power GND at U1.5
+power +12V at U1.8
+power -12V at U1.4
+place C at 195.58,76.2 name C2 value 100n
+place C at 205.74,76.2 name C3 value 100n
+power +12V at C2.1
+power GND at C2.2
+power GND at C3.1
+power -12V at C3.2
+power PWR_FLAG at J1.1
+power PWR_FLAG at J1.2
+power PWR_FLAG at J1.3

@@ -1,0 +1,5 @@
+pure sine, 2 V on 0.5 V
+V1 out 0 SIN(0.5 2 1k)
+R1 out 0 1k
+.tran 1u 10m 0 1u
+.four 1k V(out)

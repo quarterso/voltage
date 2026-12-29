@@ -1,0 +1,5 @@
+# Clock and reset at power-up
+CLK startup <= 2 ms after 3V3
+CLK amplitude >= 2.8 V
+NRST release after 3V3 >= 1 ms
+NRST release after 1V2 >= 0 ms

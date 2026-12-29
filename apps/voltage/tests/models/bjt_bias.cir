@@ -1,0 +1,11 @@
+2N3904 bias point
+Vcc vcc 0 12
+R1 vcc b 47k
+R2 b 0 10k
+RC vcc c 2.2k
+RE e 0 470
+Q1 c b e Q2N3904
+.lib discrete.lib BJT
+.dc Vcc 10 12 2
+.print dc v(b) v(c) v(e) i(Vcc)
+.end

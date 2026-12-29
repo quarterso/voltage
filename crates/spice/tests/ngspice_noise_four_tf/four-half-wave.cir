@@ -1,0 +1,6 @@
+half-wave rectified sine
+V1 in 0 SIN(0 3 1k)
+B1 out 0 V=max(V(in),0)
+R1 out 0 1k
+.tran 1u 10m 0 1u
+.four 1k V(out)

@@ -1,0 +1,2 @@
+# Example board
+3V3 max <= 3.6 V

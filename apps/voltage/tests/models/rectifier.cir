@@ -1,0 +1,10 @@
+half-wave rectifier
+Vs a 0 SIN(0 5 1k)
+D1 a out 1N4148
+C1 out 0 1u
+RL out 0 1k
+.lib discrete.lib DIODE
+.options reltol=1e-6 abstol=1e-14 vntol=1e-9 chgtol=1e-16
+.tran 20u 3m 0 2u
+.print tran v(out) v(a)
+.end

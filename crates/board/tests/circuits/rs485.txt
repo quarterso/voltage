@@ -1,0 +1,43 @@
+// RS-485 node with termination, bias and protection.
+place Interface_UART:THVD1450D at 101.6,101.6
+place C at 129.54,73.66 value 100n
+place R at 152.4,96.52 value 120
+place R at 165.1,78.74 value 680
+place R at 165.1,114.3 value 680
+place R at 127,96.52 rotate 90 value 10
+place R at 127,106.68 rotate 90 value 10
+place Diode:SM712_SOT23 at 190.5,106.68
+place Conn_3 at 223.52,96.52 value RS485
+place Conn_6 at 50.8,99.06 rotate 180 value HOST
+power +5V at U1.VCC
+power GND at U1.GND
+power +5V at C1.1
+power GND at C1.2
+power +5V at R2.1
+power GND at R3.2
+wire U1.A R4.1
+wire U1.B R5.1
+wire R4.2 R1.1
+wire R5.2 R1.2
+wire R2.2 R1.1
+wire R3.1 R1.2
+label BUS_A at R1.1
+label BUS_B at R1.2
+label BUS_A at D1.1
+label BUS_B at D1.2
+power GND at D1.3
+label BUS_A at J1.1
+label BUS_B at J1.2
+power GND at J1.3
+label RO at U1.RO
+label DE at U1.DE
+wire U1.2 U1.DE
+label DI at U1.DI
+label RO at J2.1
+label DE at J2.2
+label DI at J2.3
+no-connect J2.4
+power +5V at J2.5
+power GND at J2.6
+power PWR_FLAG at J2.5
+power PWR_FLAG at J2.6

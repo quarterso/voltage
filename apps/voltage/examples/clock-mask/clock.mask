@@ -1,0 +1,8 @@
+# What the input that gets the clock asks for: well high from 10 ns to 35 ns after each rise, and never beyond its supply.
+on each rise
+time ns
+level V
+zones 3
+zone 10 0.4, 35 0.4, 35 2.6, 10 2.6
+zone -5 3.8, 55 3.8, 55 9, -5 9
+zone -5 -0.5, 55 -0.5, 55 -9, -5 -9

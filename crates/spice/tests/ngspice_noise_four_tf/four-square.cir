@@ -1,0 +1,5 @@
+square wave
+V1 out 0 PULSE(-1 1 0 1n 1n 0.4999995m 1m)
+R1 out 0 1k
+.tran 1u 10m 0 1u
+.four 1k V(out)

@@ -1,0 +1,6 @@
+RC network at rest, the capacitor is open
+V1 in 0 1
+R1 in out 1k
+C1 out 0 1u
+R2 out 0 9k
+.tf V(out) V1

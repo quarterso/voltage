@@ -1,0 +1,7 @@
+non-inverting amplifier, A 1e5, Ro 50
+V1 in 0 0
+E1 e 0 in m 1e5
+Ro e out 50
+R2 out m 9k
+R1 m 0 1k
+.tf V(out) V1

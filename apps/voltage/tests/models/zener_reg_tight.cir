@@ -1,0 +1,10 @@
+zener regulator, ngspice with tight limits
+Vs a 0 0
+R1 a out 470
+D1 0 out ZEN
+RL out 0 2k
+.lib discrete.lib ZENER
+.dc Vs 0 12 1
+.options reltol=1e-9 vntol=1e-12 abstol=1e-15 gmin=1e-15
+.print dc v(out) i(Vs)
+.end

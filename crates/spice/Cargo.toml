@@ -1,0 +1,9 @@
+[package]
+name = "quarter-spice"
+description = "A circuit simulator: reads LTspice and ngspice netlists and gives operating points, sweeps, AC, transient and noise."
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

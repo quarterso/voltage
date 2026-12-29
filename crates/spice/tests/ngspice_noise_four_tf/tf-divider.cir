@@ -1,0 +1,5 @@
+divider
+V1 in 0 1
+R1 in out 10k
+R2 out 0 30k
+.tf V(out) V1

@@ -1,0 +1,11 @@
+%TF.FileFunction,Legend,Top*%
+%TF.FilePolarity,Positive*%
+%FSLAX46Y46*%
+%MOMM*%
+%LPD*%
+%ADD10C,0.15*%
+G01*
+D10*
+X14000000Y17000000D02*
+X16000000Y17000000D01*
+M02*
