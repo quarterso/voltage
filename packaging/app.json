@@ -1,0 +1,29 @@
+{
+  "name": "Voltage",
+  "about": "for circuits: draw one and see at once what it does",
+  "bundle_id": "quarter.voltage",
+  "window_id": "quarter.voltage",
+  "packages": [
+    "voltage-ui",
+    "voltage"
+  ],
+  "versions": [
+    "apps/voltage-ui",
+    "apps/voltage"
+  ],
+  "window": "voltage-app",
+  "beside": {
+    "cli/voltage": "voltage"
+  },
+  "try": [
+    "cli/voltage",
+    "apps/voltage"
+  ],
+  "ico": "apps/voltage-ui/assets/voltage.ico",
+  "nsis": {
+    "TOOL": "voltage",
+    "OPENS": "asc",
+    "OPENS2": "kicad_pcb",
+    "OPENS3": "kicad_sch"
+  }
+}
