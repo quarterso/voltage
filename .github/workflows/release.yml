@@ -111,7 +111,7 @@ jobs:
           (cd files && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS)
           draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
           case $draft in
-            none) gh release create "$TAG" --draft --verify-tag --title "$TITLE" --notes-file got/notes/notes.md files/* ;;
+            none) gh release create "$TAG" --draft --prerelease --verify-tag --title "$TITLE" --notes-file got/notes/notes.md files/* ;;
             true) gh release upload "$TAG" --clobber files/* ;;
             *) echo "$TAG is published already. Its files are not replaced: make a new version." >&2; exit 1 ;;
           esac

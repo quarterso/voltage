@@ -93,12 +93,12 @@ impl Sim<'_> {
                 (Kind::L { rser, .. }, Ready::Coil { at, .. }) if *rser > 0. => add(&p.name, 0, *at, 4. * kt * rser, 0.),
                 // A switch at rest is a resistance.
                 (Kind::S { p: a, n: b, .. }, Ready::Switch { model, state }) => {
-                    let (g, _) = switch(model, model.vt, model.vh, self.at(*a) - self.at(*b), self.switch[*state], &mut false);
+                    let (g, _) = switch(model, true, self.at(*a) - self.at(*b), self.switch[*state], &mut false);
                     add(&p.name, v[0], v[1], 4. * kt * g, 0.);
                 }
                 (Kind::W { by, .. }, Ready::Switch { model, state }) => {
                     let through = match self.ready[*by] { Ready::Branch(at) | Ready::Coil { at, .. } => self.at(at), _ => 0. };
-                    let (g, _) = switch(model, model.it, model.ih, through, self.switch[*state], &mut false);
+                    let (g, _) = switch(model, false, through, self.switch[*state], &mut false);
                     add(&p.name, v[0], v[1], 4. * kt * g, 0.);
                 }
                 _ => {}

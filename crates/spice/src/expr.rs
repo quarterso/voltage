@@ -39,7 +39,7 @@ fn mix(mut z: u64) -> u64 {
 }
 
 /// One draw: from -1 to 1 for an even one, a standard normal for a Gaussian one. None without draws: the middle.
-fn draw(gaussian: bool, corner_at: f64) -> Option<f64> {
+pub(crate) fn draw(gaussian: bool, corner_at: f64) -> Option<f64> {
     DRAWS.with(|x| {
         let mut x = x.borrow_mut();
         let (d, n) = x.as_mut()?;

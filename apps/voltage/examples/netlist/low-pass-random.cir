@@ -1,0 +1,19 @@
+The low-pass filter a hundred times, each part drawn at random inside its tolerance
+* As PSpice writes it: DEV is the tolerance of each part by itself, and .MC the number of runs.
+.lib opx1.lib
+VCC vcc 0 12
+VEE vee 0 -12
+VIN in 0 DC 0 AC 1
+R1 in a RMOD 10k
+R2 a b RMOD 10k
+C1 a out CMOD 22n
+C2 b 0 CMOD 11n
+X1 b out vcc vee out OPX1
+RL out 0 10k
+.MODEL RMOD RES(R=1 DEV=1%)
+.MODEL CMOD CAP(C=1 DEV=5%)
+.AC DEC 50 10 100K
+.MC 100 AC V(out) YMAX SEED=11
+.meas ac fc WHEN vdb(out)=-3.0103
+* limit fc value 990..1060 Hz
+.end

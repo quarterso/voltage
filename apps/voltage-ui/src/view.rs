@@ -188,6 +188,7 @@ impl Volt {
                     quarter_kit::reach(&t, div().id(SharedString::from(format!("shown {name}")))).role(Role::Button).aria_label(SharedString::from(format!("Hide {shown}"))).flex().flex_none().items_center().gap_1p5().h(px(22.)).px_2().rounded_full().cursor_pointer().bg(c(ink).opacity(0.12)).text_size(px(quarter_kit::scale::NOTE)).font_family(t.font_mono).child(div().size(px(7.)).rounded_full().bg(c(ink))).child(shown).child(icon("x", 11., c(t.ink_3))).on_click(cx.listener(move |s, _, _, cx| s.toggle_trace(&name, cx)))
                 }))
                 .children(self.cases_head(cx))
+                .when(self.plot().is_some_and(|p| p.axis_unit == "s"), |d| d.child(button(&t, "spectrum", if self.spectrum.is_some() { "Back to time" } else { "Spectrum" }, None, Kind::Quiet, cx.listener(|s, _, _, cx| s.toggle_spectrum(cx))).debug_selector(|| "spectrum".into())))
                 .when(!self.measured.is_empty(), |d| d.child(button(&t, "measured-x", "Remove measured", Some("x"), Kind::Quiet, cx.listener(|s, _, _, cx| s.drop_measured(cx))).debug_selector(|| "measured-x".into())))
                 .child(icon_button(&t, "add-measured", "folder-open", "Lay a scope's CSV file over it", false, cx.listener(|s, _, _, cx| s.ask_open(cx))))
                 .child(icon_button(&t, "export", "external-link", "Write the curves as CSV", false, cx.listener(|s, _, _, cx| s.export(cx))))
@@ -306,7 +307,8 @@ impl Volt {
         match self.answer.faults.first() {
             Some(f) => f.text.clone(),
             None if self.working => "Calculating…".into(),
-            None if self.desk.sheet.parts().next().is_none() => "The sheet is empty. Click Voltage source in the list on the left, then click the sheet. Place a resistor the same way. Connect them with Draw wire and add Place ground, in the tools on the sheet. The result appears here.".into(),
+            None if self.desk.is_deck() && self.answer.plots.is_empty() => "There is no result for this netlist yet. Click Run (F5).".into(),
+            None if !self.desk.is_deck() && self.desk.sheet.parts().next().is_none() => "The sheet is empty. Click Voltage source in the list on the left, then click the sheet. Place a resistor the same way. Connect them with Draw wire and add Place ground, in the tools on the sheet. The result appears here.".into(),
             None if self.answer.plots.is_empty() => "There is no result for this drawing yet. Click Run (F5).".into(),
             None => "This run has nothing to show here. Look in the other tabs.".into(),
         }
@@ -335,6 +337,17 @@ impl Volt {
         let (from, to) = ch.range();
         let row = |a: &str, b: String| div().flex().justify_between().gap_2().child(div().text_color(c(t.ink_3)).child(a.to_string())).child(div().font_family(t.font_mono).child(b));
         let time = ch.axis.as_ref() == "Time";
+        if self.spectrum.is_some() && ch.axis.as_ref() == "Frequency" {
+            let blocks = self.spectra.iter().take(6).map(|(name, unit, got)| {
+                let head = div().font_weight(FontWeight::MEDIUM).child(name.clone());
+                let d = div().flex().flex_col().pb_2().child(head);
+                match got {
+                    Ok(s) => d.children(s.rows(unit).into_iter().map(|(a, b)| row(&a, b))),
+                    Err(why) => d.child(div().text_color(c(t.ink_3)).child(format!("No spectrum: {why}."))),
+                }
+            });
+            return div().id("numbers").flex().flex_col().flex_none().w(px(204.)).min_h_0().overflow_y_scroll().follows_focus().p_3().text_size(px(quarter_kit::scale::LABEL)).children(blocks).into_any_element();
+        }
         // What the kept run had stands under the number of this one, and the kept curves have no numbers of their own.
         let was = |v: Option<String>| v.map(|v| div().flex().justify_end().text_size(px(quarter_kit::scale::NOTE)).text_color(c(t.ink_3)).child(format!("before {v}")));
         let blocks: Vec<AnyElement> = ch.curves.iter().filter(|x| x.unit != "°" && !crate::tune::is_before(x)).take(6).map(|x| {
@@ -348,6 +361,13 @@ impl Volt {
                 d = d.child(row("Max", shown(top))).children(was(old.map(|o| shown(o.y.iter().copied().fold(f64::NEG_INFINITY, f64::max)))));
                 for (what, f) in measure::corner_words(&x.x[..n], &x.y[..n]).into_iter().take(3) {
                     d = d.child(row(what, si(f, "Hz")));
+                }
+                let phase = format!("{} phase", x.name);
+                if let Some(m) = ch.curves.iter().find(|p| p.unit == "°" && p.name.as_ref() == phase).and_then(|p| measure::margins(&x.x[..n], &x.y[..n], &p.y)) {
+                    d = d.child(div().pt_1().text_color(c(t.ink_3)).child("If this is a loop gain"))
+                        .child(row("Crossover", si(m.crossover, "Hz")))
+                        .child(row("Phase margin", format!("{:.1}°", m.phase_margin)))
+                        .child(row("Gain margin", m.gain_margin.map_or_else(|| "no −180° here".to_string(), |(db, f)| format!("{db:.1} dB at {}", si(f, "Hz")))));
                 }
             } else if n < x.x.len() {
                 // A sweep of two sources: the numbers are over all its curves, and say so.
@@ -383,10 +403,13 @@ impl Volt {
             }
             d.into_any_element()
         }).collect();
+        // Of many runs only the first have their numbers here, and that is said.
+        let many = ch.curves.iter().filter(|x| x.unit != "°" && !crate::tune::is_before(x)).count();
         let apart = if let [a, b] = ch.cursors[..] { Some(row("B − A", si(b - a, ch.axis_unit)).when(time && a != b, |d| d.child(format!("{}", si(1. / (b - a).abs(), "Hz"))))) } else { None };
         div().id("numbers").flex().flex_col().flex_none().w(px(204.)).min_h_0().overflow_y_scroll().follows_focus().p_3().text_size(px(quarter_kit::scale::LABEL))
             .children(apart.map(|d| d.pb_2()))
             .children(blocks)
+            .when(many > 6, |d| d.child(div().pb_2().text_color(c(t.ink_3)).child(format!("Numbers of the first 6 of {many} curves. Those of every run are in the workbook, and a .meas has its spread at the right."))))
             .when(ch.cursors.is_empty(), |d| d.child(div().text_color(c(t.ink_3)).child("Press on the curves to set a cursor. With Shift, a second one.")))
             .into_any_element()
     }
@@ -444,7 +467,7 @@ impl Volt {
         };
         if self.answer.faults.is_empty() && self.answer.doubts.is_empty() && self.answer.models.is_empty() {
             // With nothing worked out there is no clean bill to give.
-            let say: String = if self.desk.sheet.parts().next().is_none() { "No circuit yet.".into() } else if self.answer.plots.is_empty() { self.empty_says() } else { "No errors or warnings from the simulation. Whether a part is over its voltage, current or power is under Ratings. Whether your limits hold with the tolerances is under Limits, Worst case.".into() };
+            let say: String = if !self.desk.is_deck() && self.desk.sheet.parts().next().is_none() { "No circuit yet.".into() } else if self.answer.plots.is_empty() { self.empty_says() } else { "No errors or warnings from the simulation. Whether a part is over its voltage, current or power is under Ratings. Whether your limits hold with the tolerances is under Limits, Worst case.".into() };
             return div().p_4().text_color(c(t.ink_3)).child(say).into_any_element();
         }
         div().id("problems").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().follows_focus().p_2()
@@ -588,7 +611,11 @@ impl Volt {
             .child(div().flex().flex_wrap().gap(px(16.))
                 .children(SAMPLES.iter().map(|s| card(s.id.into(), s.title.into(), s.about.into(), picture(s.sheet()).into_any_element()).on_click(cx.listener(move |v, _, _, cx| v.open_sample(s, cx)))))
                 .child(card("boards-sample".into(), "Sample: five boards".into(), "One folder per board. Hand each over to Entropy and see the yield: three pass, one fails, one is not checked.".into(), icon("list-todo", 40., c(t.action)).into_any_element()).on_click(cx.listener(|v, _, _, cx| v.ask_boards_sample(cx))))
-                .child(card("captures-sample".into(), "Four captures, one over its limit".into(), "Made-up power-up of four boards, with limits.".into(), self.captures_preview().into_any_element()).on_click(cx.listener(|v, _, _, cx| v.ask_captures_sample(cx)))))
+                .child(card("captures-sample".into(), "Four captures, one over its limit".into(), "Made-up power-up of four boards, with limits.".into(), self.captures_preview().into_any_element()).on_click(cx.listener(|v, _, _, cx| v.ask_captures_sample(cx))))
+                .child(card("tolerance-sample".into(), "Sample: Monte Carlo yield".into(), "An RC charge a hundred times with parts off by their tolerance. See the spread and how many pass.".into(), picture(voltage::samples::tolerance_run()).into_any_element()).on_click(cx.listener(|v, _, _, cx| v.open_tolerance_run(cx))))
+                .child(card("netlist-sample".into(), "Sample: SPICE netlist".into(), "A filter with an op amp model, stepped over three loads, with limits. See the runs together, the worst case and the yield.".into(), icon("file", 40., c(t.action)).into_any_element()).on_click(cx.listener(|v, _, _, cx| v.open_netlist(cx))))
+                .child(card("power-sample".into(), "Sample: switch-on power".into(), "Voltage and current of a made-up switch-on. The power is a channel of math, held against its limit.".into(), icon("chart-line", 40., c(t.action)).into_any_element()).on_click(cx.listener(|v, _, _, cx| v.ask_power_sample(cx))))
+                .child(card("rails-sample".into(), "Sample: rail budget".into(), "A KiCad schematic with two regulators: one gets too hot, one current is missing.".into(), icon("layers", 40., c(t.action)).into_any_element()).on_click(cx.listener(|v, _, _, cx| v.open_rails_sample(cx)))))
     }
 
     /// Four power-up curves and their limit, as the sample of captures shows them: one goes over.
@@ -665,11 +692,11 @@ impl Render for Volt {
         } else {
             let first = self.answer.faults.first().cloned();
             quarter_kit::dock::split(&t).flex_1().min_w_0().min_h_0()
-                .child(self.parts(cx))
+                .child(if self.desk.is_deck() { self.curve_list(cx) } else { self.parts(cx) })
                 .child(
                     quarter_kit::dock::split(&t).flex_col().flex_1().min_w_0().min_h_0()
                         .child(
-                            quarter_kit::dock::region(&t).relative().flex_1().min_h_0().overflow_hidden().child(self.sheet(cx)).child(self.tools(cx)).children(first.map(|f| {
+                            quarter_kit::dock::region(&t).relative().flex_1().min_h_0().overflow_hidden().map(|d| if self.desk.is_deck() { d.child(self.deck_page(cx)) } else { d.child(self.sheet(cx)).child(self.tools(cx)) }).children(first.map(|f| {
                                 // A fault is a toast with a Show action that picks the part, not a red bar. It is above the
                                 // tools and never in their place: "the circuit has no ground" needs the ground tool.
                                 let (me, part) = (cx.entity().downgrade(), f.part);

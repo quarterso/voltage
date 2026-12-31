@@ -535,6 +535,40 @@ fn below(f: &[f64], db: &[f64], top: f64) -> Vec<f64> {
     all
 }
 
+/// The margins of a loop gain T, which is positive at low frequency: its phase there is near 0 degrees, or -90 with an
+/// integrator.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Margins {
+    /// Where the gain first goes down through 0 dB, in hertz.
+    pub crossover: f64,
+    /// 180 degrees more than the phase there.
+    pub phase_margin: f64,
+    /// Where the phase first goes through -180 degrees: how far below 0 dB the gain is there, and the frequency. None when
+    /// the phase does not get there in this run.
+    pub gain_margin: Option<(f64, f64)>,
+}
+
+/// None when the curve is no loop gain to read margins from: it starts at no more than 1 dB, its phase does not start near
+/// 0, or it does not cross 0 dB. `phase` is in degrees without jumps.
+pub fn margins(f: &[f64], db: &[f64], phase: &[f64]) -> Option<Margins> {
+    let n = f.len().min(db.len()).min(phase.len());
+    if n < 2 || !(db[0] > 1.) || !(f[0] > 0.) {
+        return None;
+    }
+    let turns = 360. * (phase[0] / 360.).round();
+    if !((phase[0] - turns).abs() <= 100.) {
+        return None;
+    }
+    let ph = |i: usize| phase[i] - turns;
+    // Where `v` goes down through `level`, between two points: the step and the part of it.
+    let through = |v: &dyn Fn(usize) -> f64, level: f64| (0..n - 1).find(|&i| v(i) >= level && v(i + 1) < level).map(|i| (i, (v(i) - level) / (v(i) - v(i + 1))));
+    let hz = |i: usize, part: f64| f[i] * (f[i + 1] / f[i]).powf(part);
+    let (i, part) = through(&|i| db[i], 0.)?;
+    let phase_margin = 180. + ph(i) + (ph(i + 1) - ph(i)) * part;
+    let gain_margin = through(&ph, -180.).map(|(i, part)| (-(db[i] + (db[i + 1] - db[i]) * part), hz(i, part)));
+    Some(Margins { crossover: hz(i, part), phase_margin, gain_margin })
+}
+
 /// Takes the jumps of 360 degrees out of a phase.
 pub fn unwrap(degrees: &[f64]) -> Vec<f64> {
     let mut turn = 0.;

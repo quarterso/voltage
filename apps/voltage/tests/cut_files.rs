@@ -7,7 +7,8 @@
 //! values: then single lines may say PASS on what is there, and the exit code says that not all was checked. A binary file says its own length:
 //! it has to be refused at every byte.
 //!
-//! Voltage has no reader for LTspice .raw files, and opens no netlist (.cir, .net) as a drawing: those are refused in words.
+//! Voltage has no reader for LTspice .raw files: those are refused in words. A netlist (.cir, .net, .sp) says with `.end` where
+//! it ends, so nothing of it is checked when it was cut anywhere before that, also at the end of a line.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -219,14 +220,49 @@ fn a_cut_table_of_a_fit_of_a_comparison_and_of_a_plant() {
 
 /// What Voltage does not read is refused in words, whole or cut.
 #[test]
-fn a_raw_file_and_a_netlist_are_refused_in_words() {
+fn a_raw_file_is_refused_in_words() {
     let d = Dir::new("other");
-    d.put("a.raw", b"Title: * a\nDate: x\nPlotname: Transient Analysis\nFlags: real forward\nNo. Variables: 2\nNo. Points: 3\nBinary:\n\0\0\0\0").put("a.cir", "* divider\nV1 in 0 10\nR1 in out 1k\nR2 out 0 1k\n.op\n.end\n").put("l.txt", "V(out) max <= 6 V\n");
-    for f in ["a.raw", "a.cir"] {
-        for args in [&["run", f][..], &["check", f, "--limits", "l.txt"]] {
-            let (code, out, err) = run(&d, args);
-            assert!(code == 2 && !passes(code, &out) && !err.trim().is_empty() && !err.contains("panicked"), "{args:?}: {code} {out} {err}");
-        }
+    d.put("a.raw", b"Title: * a\nDate: x\nPlotname: Transient Analysis\nFlags: real forward\nNo. Variables: 2\nNo. Points: 3\nBinary:\n\0\0\0\0").put("l.txt", "V(out) max <= 6 V\n");
+    for args in [&["run", "a.raw"][..], &["check", "a.raw", "--limits", "l.txt"]] {
+        let (code, out, err) = run(&d, args);
+        assert!(code == 2 && !passes(code, &out) && !err.trim().is_empty() && !err.contains("panicked"), "{args:?}: {code} {out} {err}");
+    }
+}
+
+/// A divider of 10 V: 5 V with its load, and 10 V when the line of the load is cut away. Whole it passes. Cut at any byte before
+/// the end of its `.end` it is refused with exit code 2 and in words, also between two lines, where the part that is left is a
+/// circuit that runs.
+#[test]
+fn a_cut_netlist_is_refused_at_every_byte() {
+    let d = Dir::new("netlist");
+    d.put("l.txt", "V(out) value >= 4 V\n");
+    let whole = "* divider\nV1 in 0 10\nR1 in out 1k\nR2 out 0 1k\n.op\n.end\n";
+    for name in ["a.cir", "a.net", "a.sp"] {
+        d.put(name, whole);
+        let args = ["check", name, "--limits", "l.txt"];
+        let (code, out, err) = run(&d, &args);
+        assert!(code == 0 && passes(code, &out), "{name}: the whole one passes: {code} {out} {err}");
+        refused(&d, name, whole, &args, "none.html");
+    }
+}
+
+/// A netlist that is whole and wrong passes nothing, and says what is wrong with it.
+#[test]
+fn a_broken_netlist_passes_nothing_and_says_why() {
+    let d = Dir::new("broken");
+    d.put("l.txt", "V(out) value <= 100 V\n");
+    for (text, word) in [
+        ("t\nV1 in 0 10\nR1 in out\nR2 out 0 1k\n.op\n.end\n", "R1"),
+        ("t\nV1 in 0 10\nX1 in out NONE\nR2 out 0 1k\n.op\n.end\n", "NONE"),
+        ("t\nV1 in 0 10\n.lib gone.lib\nR2 in out 1k\nR3 out 0 1k\n.op\n.end\n", "gone.lib"),
+        ("t\nV1 in 0 10\nM1 out in 0 0 MB\nR2 in out 1k\n.model MB NMOS(LEVEL=3 VTO=1)\n.op\n.end\n", "level 3"),
+        ("(export (version \"E\"))\n.end\n", "KiCad"),
+        ("t\n\0\0\u{1}\u{2}\n.end\n", "text"),
+    ] {
+        d.put("b.cir", text);
+        let (code, out, err) = run(&d, &["check", "b.cir", "--limits", "l.txt"]);
+        let said = format!("{out}{err}");
+        assert!([2, 5].contains(&code) && !passes(code, &out) && said.contains(word) && !err.contains("panicked"), "{word}: {code} {said}");
     }
 }
 

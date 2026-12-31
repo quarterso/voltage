@@ -292,7 +292,7 @@ fn sheet_on_disk(f: &Path) -> Result<Option<(Sheet, bool)>, Unread> {
         return Ok(None);
     }
     let bytes = quarter_kit::disk::read_whole(f, quarter_kit::disk::LARGEST_SHEET).map_err(Unread::Shut)?;
-    Ok(Some((Sheet::read(&bytes).map_err(Unread::Bad)?, voltage::work::cut_off(&bytes).is_some())))
+    Ok(Some((Sheet::open(&name_of(f), &bytes).map_err(Unread::Bad)?, voltage::work::cut_off_in(&name_of(f), &bytes).is_some())))
 }
 
 /// A capture from its file, and whether its end may be missing.

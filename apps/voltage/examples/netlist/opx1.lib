@@ -1,0 +1,26 @@
+* OPX1 and QX1: made-up parts, written for this example in the way that makers write PSpice models.
+* They are no real parts and no copy of a maker's file. Use them to try the program, not to design with.
+*
+* OPX1: an op amp with a gain of 100 000, a bandwidth of 1 MHz, a slew rate near 0.6 V/us, and an output
+* that stops 0.1 V before each supply. Pins: in+ in- V+ V- out
+.SUBCKT OPX1 INP INN VCC VEE OUT PARAMS: AOL=100K GBW=1MEG VSAT=0.1
+.FUNC GM(X) {X*AOL/1MEG}
+RIN INP INN 10MEG
+GA 0 X VALUE={LIMIT(GM(V(INP,INN)), -10M, 10M)}
+R1 X 0 1MEG
+C1 X 0 {AOL/(6.2831853*GBW*1MEG)}
+EHI H 0 VALUE={V(VCC)-VSAT-0.8}
+DHI X H DCL
+ELO L 0 VALUE={V(VEE)+VSAT+0.8}
+DLO L X DCL
+EOUT O 0 TABLE {V(X)} = (-100,-100) (100,100)
+RO O OUT 50
+RQ VCC VEE 20K
+.MODEL DCL D(IS=1E-15 RS=1 TRS1=0 TBV1=0)
+.ENDS OPX1
+*
+* QX1: a small NPN, and QX1B, the same with half the gain.
+.MODEL QX1 NPN(IS=14.34F XTI=3 EG=1.11 VAF=74.03 BF=255.9 NE=1.307 ISE=14.34F IKF=.2847 XTB=1.5
++ BR=6.092 NC=2 ISC=0 IKR=0 RC=1 CJC=7.306P MJC=.3416 VJC=.75 FC=.5 CJE=22.01P MJE=.377 VJE=.75
++ TR=46.91N TF=411.1P ITF=.6 VTF=1.7 XTF=3 RB=10)
+.MODEL QX1B AKO:QX1 NPN(BF=128)

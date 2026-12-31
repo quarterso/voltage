@@ -4,7 +4,7 @@
 mod net;
 pub mod parts;
 
-pub use net::{Net, Nets, netlist, netlist_with, nets, on_wire, ours};
+pub use net::{LIBRARY_HEAD, Net, Nets, netlist, netlist_with, nets, on_wire, ours};
 pub use parts::{Shape, Symbol, symbol};
 
 pub type Point = (i32, i32);
@@ -156,25 +156,73 @@ impl Default for Sheet {
     }
 }
 
+/// The text of a file of a circuit program, and how its letters were coded. Model files come in the same three ways as drawings.
+pub fn decode(bytes: &[u8]) -> (String, Coding) {
+    match bytes {
+        [0xff, 0xfe, rest @ ..] => (utf16(rest), Coding::Utf16 { mark: true }),
+        // UTF-16 without its mark: every second byte of plain words is zero.
+        [_, 0, _, 0, ..] => (utf16(bytes), Coding::Utf16 { mark: false }),
+        _ => match std::str::from_utf8(bytes) {
+            Ok(t) => (t.to_string(), Coding::Utf8),
+            Err(_) => (bytes.iter().map(|b| *b as char).collect(), Coding::Latin1),
+        },
+    }
+}
+
+/// The version of a sheet that is a netlist: a text and no drawing.
+const DECK: &str = "netlist";
+
+/// Whether a file is a netlist by its name, as LTspice, PSpice and ngspice call theirs.
+pub fn is_deck(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, e)| ["cir", "net", "sp", "spi", "spice", "ckt", "cki"].contains(&e.to_ascii_lowercase().as_str()))
+}
+
 impl Sheet {
+    /// A netlist as a sheet of one text, which holds the file as it is, its title line too. Every check and every run that takes
+    /// a drawing takes it as well.
+    pub fn deck(text: &str) -> Sheet {
+        Sheet { version: DECK.into(), items: vec![Item::Text { at: (0, 0), text: text.into(), command: true, look: "Left 2".into() }], coding: Coding::Utf8 }
+    }
+
+    /// The text of a netlist. None for a drawing.
+    pub fn deck_text(&self) -> Option<&str> {
+        (self.version == DECK).then(|| self.items.iter().find_map(|i| if let Item::Text { text, .. } = i { Some(text.as_str()) } else { None }).unwrap_or_default())
+    }
+
+    /// The same netlist with another text.
+    pub fn with_deck_text(&self, text: &str) -> Sheet {
+        Sheet { coding: self.coding, ..Sheet::deck(text) }
+    }
+
+    /// Reads a file by its name: a netlist (`.cir`, `.net`, `.sp`), or a drawing.
+    pub fn open(name: &str, bytes: &[u8]) -> Result<Sheet, String> {
+        if !is_deck(name) {
+            return Sheet::read(bytes);
+        }
+        let (text, coding) = decode(bytes);
+        let first = text.trim_start_matches('\u{feff}').trim_start();
+        if first.starts_with('(') {
+            return Err("this is a list of parts for a board, as KiCad writes it, and no circuit to simulate. Export the netlist for SPICE".into());
+        }
+        if first.is_empty() {
+            return Err("the file is empty".into());
+        }
+        if text.contains('\0') {
+            return Err("this is no text file".into());
+        }
+        Ok(Sheet { coding, ..Sheet::deck(&text) })
+    }
+
     /// Reads a drawing. LTspice has written these files in three ways of coding letters.
     pub fn read(bytes: &[u8]) -> Result<Sheet, String> {
-        let (text, coding) = match bytes {
-            [0xff, 0xfe, rest @ ..] => (utf16(rest), Coding::Utf16 { mark: true }),
-            // UTF-16 without its mark: every second byte of plain words is zero.
-            [_, 0, _, 0, ..] => (utf16(bytes), Coding::Utf16 { mark: false }),
-            _ => match std::str::from_utf8(bytes) {
-                Ok(t) => (t.to_string(), Coding::Utf8),
-                Err(_) => (bytes.iter().map(|b| *b as char).collect(), Coding::Latin1),
-            },
-        };
+        let (text, coding) = decode(bytes);
         Sheet::parse(&text).map(|s| Sheet { coding, ..s })
     }
 
     /// The file as bytes, coded as the file was that it was read from. A letter that one byte cannot hold, typed into a
     /// drawing that was read as one byte a letter, makes it UTF-16 with its mark: LTspice reads that, and nothing is lost.
     pub fn bytes(&self) -> Vec<u8> {
-        let text = self.write();
+        let text = self.deck_text().map_or_else(|| self.write(), String::from);
         let utf16 = |mark: bool| (if mark { vec![0xff, 0xfe] } else { vec![] }).into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect();
         match self.coding {
             Coding::Utf8 => text.into_bytes(),
@@ -185,6 +233,10 @@ impl Sheet {
     }
 
     pub fn parse(text: &str) -> Result<Sheet, String> {
+        // A netlist that was kept as unsaved work: what follows is the file as it is.
+        if let Some(rest) = text.strip_prefix("Version netlist\n") {
+            return Ok(Sheet::deck(rest));
+        }
         let mut lines = text.trim_start_matches('\u{feff}').lines().map(str::trim_end).filter(|l| !l.trim().is_empty());
         let version = lines.next().and_then(|l| l.strip_prefix("Version ")).ok_or("this is not an LTspice drawing: it does not begin with Version")?.trim().to_string();
         let mut items: Vec<Item> = vec![];
@@ -238,6 +290,9 @@ impl Sheet {
 
     /// The file, as LTspice writes it.
     pub fn write(&self) -> String {
+        if let Some(text) = self.deck_text() {
+            return format!("Version {DECK}\n{text}");
+        }
         let mut o = format!("Version {}\n", self.version);
         for i in &self.items {
             match i {
@@ -329,6 +384,23 @@ mod tests {
         let latin: Vec<u8> = RC.chars().map(|c| c as u8).collect();
         assert_eq!(Sheet::read(&latin).unwrap(), Sheet { coding: Coding::Latin1, ..s.clone() });
         assert!(Sheet::parse("hello").is_err());
+    }
+
+    /// A netlist keeps every byte, also a path with `\n` in it, which a text on a drawing takes for a line break.
+    #[test]
+    fn a_netlist_is_a_sheet_and_goes_back_to_the_same_bytes() {
+        let text = "filter\r\nR1 a b 1k\r\n.lib C:\\models\\new.lib\r\n.end\r\n";
+        let latin: Vec<u8> = "t\nC1 a 0 1µ\n".chars().map(|c| c as u8).collect();
+        for file in [text.as_bytes().to_vec(), latin, [0xff, 0xfe].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect()] {
+            let s = Sheet::open("Filter.CIR", &file).unwrap();
+            assert!(s.deck_text().is_some() && s.parts().next().is_none());
+            assert_eq!(s.bytes(), file);
+            assert_eq!(Sheet::parse(&s.write()).unwrap().deck_text(), s.deck_text());
+        }
+        assert!(Sheet::open("board.net", b"(export (version E)").unwrap_err().contains("KiCad"));
+        assert!(Sheet::open("a.cir", b" \n").is_err());
+        assert_eq!(Sheet::open("rc.asc", RC.as_bytes()).unwrap().deck_text(), None);
+        assert!(is_deck("a.net") && is_deck("X.SP") && !is_deck("a.asc") && !is_deck("cir"));
     }
 
     #[test]

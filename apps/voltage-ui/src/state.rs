@@ -34,14 +34,14 @@ fn not_a_drawing(f: &Path, e: &str) -> String {
 }
 
 /// What to try instead, after a file that could not be opened.
-const OPENS: &str = "Voltage opens LTspice drawings (.asc), KiCad schematics and boards, Verilog, VHDL, and scope captures (.csv).";
+const OPENS: &str = "Voltage opens LTspice drawings (.asc), SPICE netlists (.cir, .net, .sp), KiCad schematics and boards, Verilog, VHDL, and scope captures (.csv).";
 /// After a capture that could not be read.
 pub(crate) const CAPTURE_HELP: &str = "Save the capture on the scope as CSV, with a time column, and open that file.";
 
 /// How long drawing may go on before the circuit is worked out again.
 const PAUSE: Duration = Duration::from_millis(180);
 /// Why nothing is a pass or a fail in a drawing whose file may be cut off.
-pub(crate) const CUT: &str = "The file of this drawing has no line break at its end, as in a file that was cut off, so parts or limits may be missing";
+pub(crate) const CUT: &str = "The file of this drawing has no line break at its end, or this netlist has no .end line, as in a file that was cut off, so parts or limits may be missing";
 /// Said after a dialog for a name when what it was for is not in front any more.
 pub(crate) const ANOTHER: &str = "Another drawing was opened before the name was chosen, so nothing was saved. Open the one that you want to save, and use Save as… again.";
 
@@ -130,6 +130,8 @@ pub struct Volt {
     /// The side panel of the start page.
     pub start: Start,
     pub desk: Desk,
+    /// The text of a netlist, when that is in front and no drawing.
+    pub deck: Entity<quarter_kit::area::Area>,
     pub file: Option<PathBuf>,
     pub title: String,
     pub nets: Nets,
@@ -181,6 +183,12 @@ pub struct Volt {
     pub sample_note: Option<String>,
     /// The worked example is in front, and the Limits tab offers the capture that goes with it.
     pub example_capture: bool,
+    /// The time span whose spectrum the curves show in place of the run in time. None: the run itself.
+    pub spectrum: Option<(f64, f64)>,
+    /// The same of the capture on the captures page.
+    pub capture_spectrum: Option<(f64, f64)>,
+    /// The spectrum of each curve on show: its name, the unit of the waveform, and the spectrum or why there is none.
+    pub spectra: Vec<(String, &'static str, Result<voltage::spectrum::Spectrum, String>)>,
     pub below: Below,
     pub boxes: Boxes,
     pub name_box: Option<(Point, Entity<Input>)>,
@@ -367,9 +375,10 @@ impl Volt {
         let spread = crate::spread::Spread::new(&theme, cx);
         let ratings = crate::ratings::Ratings::new(&theme, cx);
         let tune = crate::tune::Tune::new(&theme, window, cx);
+        let deck = crate::deck::area(&theme, cx);
         let mut s = Volt {
-            focus, menu, theme, home: true, bench: None, chip: None, sums: None, sums_kept: Default::default(), captures: None, limits_before: None, capture_jobs: Default::default(), beside: Default::default(), paper: None, recent, start: Start::default(), desk: Desk::default(), file: None, title: "Untitled".into(), nets: Nets::default(), tool: Tool::Pick, turn: Turn::default(), pointer: (0., 0.), drag: None, zoom: 1., pan: (40., 40.),
-            area: None, fit: true, answer: Answer::default(), stale: false, steps: vec![], asking, working: false, pressed: None, last_pressed: None, run_said: None, flat_note: None, slow: false, stop: Arc::default(), ticket: 0, opened: 0, shown: 0, cut: false, typed_beside: false, captures_opened: 0, chart, traces: vec![], measured: vec![], sample_note: None, example_capture: false, below: Below::Curves, boxes: Boxes { about: None, form: None, all: vec![] }, name_box: None,
+            deck, focus, menu, theme, home: true, bench: None, chip: None, sums: None, sums_kept: Default::default(), captures: None, limits_before: None, capture_jobs: Default::default(), beside: Default::default(), paper: None, recent, start: Start::default(), desk: Desk::default(), file: None, title: "Untitled".into(), nets: Nets::default(), tool: Tool::Pick, turn: Turn::default(), pointer: (0., 0.), drag: None, zoom: 1., pan: (40., 40.),
+            area: None, fit: true, answer: Answer::default(), stale: false, steps: vec![], asking, working: false, pressed: None, last_pressed: None, run_said: None, flat_note: None, slow: false, stop: Arc::default(), ticket: 0, opened: 0, shown: 0, cut: false, typed_beside: false, captures_opened: 0, chart, traces: vec![], measured: vec![], sample_note: None, example_capture: false, spectrum: None, capture_spectrum: None, spectra: vec![], below: Below::Curves, boxes: Boxes { about: None, form: None, all: vec![] }, name_box: None,
             lab: Table::default(), lab_boxes: vec![], lab_was: None, limits, spread, ratings, tune, notice: None, suite: vec![], watch: Default::default(), behind: Default::default(),
             // A test keeps nothing unless it says where.
             drafts: if cfg!(test) { Default::default() } else { quarter_kit::drafts::Keeper::new("Voltage") },
@@ -623,6 +632,7 @@ impl Volt {
             s.dress(&t, cx);
         }
         self.sums_kept.dress(&t, cx);
+        self.deck.update(cx, |a, _| a.theme = t.clone());
         self.beside.dress(&t, cx);
         if let Some(k) = &self.captures {
             k.dress(&t, cx);
@@ -649,6 +659,7 @@ impl Volt {
 
     pub(crate) fn show(&mut self, sheet: Sheet, title: String, file: Option<PathBuf>, cx: &mut Context<Self>) {
         self.desk = Desk::open(sheet);
+        self.deck_agrees(true, cx);
         self.opened += 1;
         self.shown += 1;
         (self.cut, self.typed_beside) = (false, false);
@@ -661,6 +672,8 @@ impl Volt {
         (self.last_pressed, self.pressed) = (None, None);
         self.sample_note = None;
         self.example_capture = false;
+        (self.spectrum, self.capture_spectrum) = (None, None);
+        self.spectra.clear();
         self.steps.clear();
         self.stop_asking();
         (self.asking.answer, self.asking.text) = (None, false);
@@ -689,6 +702,16 @@ impl Volt {
             return;
         }
         self.show(Sheet::default(), "Untitled".into(), None, cx);
+    }
+
+    /// The example of a Monte Carlo run.
+    pub fn open_tolerance_run(&mut self, cx: &mut Context<Self>) {
+        if self.ask_before_leaving(cx, |s, cx| s.open_tolerance_run(cx)) {
+            return;
+        }
+        if self.may_leave(cx) {
+            self.show(voltage::samples::tolerance_run(), "Tolerance run".into(), None, cx);
+        }
     }
 
     pub fn open_sample(&mut self, s: &voltage::samples::Sample, cx: &mut Context<Self>) {
@@ -723,7 +746,7 @@ impl Volt {
         }
         // A drawing that cannot be read takes nothing's place: it is refused before the one in front is asked to leave.
         let plain = !f.is_dir() && !Self::is_kicad(f) && !Self::is_design(f) && !crate::captures::is_scope_file(f) && !crate::captures::is_table(f);
-        if plain && !self.only_kept(f) && let Err(e) = quarter_kit::disk::read_whole(f, quarter_kit::disk::LARGEST_SHEET).and_then(|b| Sheet::read(&b)) {
+        if plain && !self.only_kept(f) && let Err(e) = quarter_kit::disk::read_whole(f, quarter_kit::disk::LARGEST_SHEET).and_then(|b| Sheet::open(&crate::limits::name_of(f), &b)) {
             return self.say(not_a_drawing(f, &e), false, cx);
         }
         let again = f.to_path_buf();
@@ -758,7 +781,7 @@ impl Volt {
             // `bring_back_drawing` puts the drawing in its place.
             Ok((Sheet::default(), false))
         } else {
-            quarter_kit::disk::read_whole(f, quarter_kit::disk::LARGEST_SHEET).and_then(|b| Ok((Sheet::read(&b)?, voltage::work::cut_off(&b).is_some())))
+            quarter_kit::disk::read_whole(f, quarter_kit::disk::LARGEST_SHEET).and_then(|b| Ok((Sheet::open(&crate::limits::name_of(f), &b)?, voltage::work::cut_off_in(&crate::limits::name_of(f), &b).is_some())))
         };
         match read {
             Ok((s, cut)) => {
@@ -856,12 +879,15 @@ impl Volt {
             return self.save_to(&f, cx);
         }
         let dir = quarter_kit::save::dir(self.file.as_ref().and_then(|f| f.parent()));
-        let name = format!("{}.asc", self.title.to_lowercase().replace(' ', "-"));
+        // A netlist stays one, with the ending that its file has.
+        let own = self.file.as_ref().and_then(|f| f.extension()).map(|e| e.to_string_lossy().into_owned()).filter(|e| quarter_schematic::is_deck(&format!("x.{e}")));
+        let ending = if self.desk.is_deck() { own.unwrap_or_else(|| "cir".into()) } else { "asc".into() };
+        let name = format!("{}.{ending}", self.title.to_lowercase().replace(' ', "-"));
         let shown = self.shown;
         let rx = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(f))) = rx.await {
-                let f = quarter_kit::save::with_extension(f, "asc");
+                let f = if ending != "asc" && quarter_schematic::is_deck(&crate::limits::name_of(&f)) { f } else { quarter_kit::save::with_extension(f, &ending) };
                 quarter_kit::save::used(&f);
                 this.update(cx, |s, cx| if s.shown == shown { s.save_to(&f, cx) } else { s.say(ANOTHER, false, cx) }).ok();
             }
@@ -870,9 +896,18 @@ impl Volt {
     }
 
     pub(crate) fn save_to(&mut self, f: &Path, cx: &mut Context<Self>) {
+        // A file is read by its name: a netlist called .asc, or a drawing called .cir, would not open again.
+        if self.desk.is_deck() != quarter_schematic::is_deck(&crate::limits::name_of(f)) {
+            let (is, name) = if self.desk.is_deck() { ("a netlist", ".cir") } else { ("a drawing", ".asc") };
+            return self.say(format!("Not saved: this is {is}, so give its file a name that ends in {name}."), false, cx);
+        }
         // Where the file is gone, nobody's work is written over.
         if !crate::limits::is_gone(f) && !self.watch.may_write(f) {
             return self.say(quarter_kit::disk::CHANGED, false, cx);
+        }
+        // Who saves a netlist says that it is whole, and `.end` is how its file says so.
+        if self.desk.end_deck() {
+            self.deck_agrees(false, cx);
         }
         let moved = self.file.as_deref() != Some(f);
         // The model files that a drawing names are looked for beside it. In another folder they are other files, or none.
@@ -947,6 +982,7 @@ impl Volt {
 
     pub fn changed(&mut self, cx: &mut Context<Self>) {
         self.nets = nets(&self.desk.sheet);
+        self.deck_agrees(false, cx);
         self.drop_spread();
         self.drop_ratings(cx);
         self.compare_kept();
@@ -1159,7 +1195,9 @@ impl Volt {
     /// the end of a run in time.
     pub fn read_at(&self, cx: &gpui::App) -> Option<f64> {
         let first = self.traces.iter().find(|x| x.on).map(|x| x.name.clone()).unwrap_or_else(|| "V(out)".into());
-        self.chart.read(cx).cursors.first().copied().or_else(|| voltage::run_says::default_at(self.plot(), &first))
+        // A cursor on a spectrum is at a frequency, and says nothing about the run.
+        let chart = self.chart.read(cx);
+        chart.cursors.first().copied().filter(|_| chart.axis.as_ref() != "Frequency" || self.spectrum.is_none()).or_else(|| voltage::run_says::default_at(self.plot(), &first))
     }
 
     pub fn toggle_trace(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -1181,6 +1219,17 @@ impl Volt {
         cx.notify();
     }
 
+    /// The curves in time, or their spectrum over the time that is in sight now.
+    pub fn toggle_spectrum(&mut self, cx: &mut Context<Self>) {
+        self.spectrum = match self.spectrum {
+            Some(_) => None,
+            None => Some(self.chart.read(cx).range()),
+        };
+        self.below = Below::Curves;
+        self.draw_curves(cx);
+        cx.notify();
+    }
+
     pub fn ink_of(&self, name: &str) -> Option<&'static str> {
         self.traces.iter().filter(|t| t.on).position(|t| t.name == name).map(|i| INKS[i % INKS.len()])
     }
@@ -1194,7 +1243,8 @@ impl Volt {
         };
         // Without a choice: what carries a name on the sheet, the output first.
         if !self.traces.iter().any(|t| t.on && (self.tune.has(&t.name) || !of_trace(p, &t.name).is_empty())) {
-            let named: Vec<String> = self.nets.all.iter().filter(|n| n.named && n.name != "0").map(|n| format!("V({})", n.name)).filter(|n| !of_trace(p, n).is_empty()).collect();
+            // A netlist says itself what it is about: what it plots, measures and limits.
+            let named: Vec<String> = if self.desk.is_deck() { voltage::deck::first_shown(&self.answer.netlist, |n| !of_trace(p, n).is_empty()) } else { self.nets.all.iter().filter(|n| n.named && n.name != "0").map(|n| format!("V({})", n.name)).filter(|n| !of_trace(p, n).is_empty()).collect() };
             // A curve of a .step run is named with its step: the trace is the name before it.
             let first = if named.is_empty() { p.series.first().map(|s| s.name.split(" [").next().unwrap_or(&s.name).to_string()).into_iter().collect() } else { named };
             self.traces = first.into_iter().take(4).map(|name| Trace { name, on: true }).collect();
@@ -1246,6 +1296,21 @@ impl Volt {
             first_out = at;
         }
         out.extend(self.case_curves(p.title));
+        self.spectra.clear();
+        let (mut axis, mut axis_unit, mut log) = (axis, axis_unit, log);
+        if let Some((from, to)) = self.spectrum.filter(|_| axis_unit == "s") {
+            let mut lines = vec![];
+            for k in out.iter().filter(|k| !crate::tune::is_before(k)) {
+                // Of a .step run, the first curve: each has a time of its own.
+                let n = if k.run > 0 { k.run.min(k.x.len()) } else { k.x.len() }.min(k.y.len());
+                let got = voltage::spectrum::of(&k.x[..n], &k.y[..n], from, to);
+                if let Ok(s) = &got {
+                    lines.push(Curve { name: k.name.clone(), unit: "dB", ink: k.ink, x: Rc::new(s.hz.clone()), y: Rc::new(s.db.clone()), run: 0, dashed: k.dashed });
+                }
+                self.spectra.push((k.name.to_string(), k.unit, got));
+            }
+            (out, axis, axis_unit, log, first_out) = (lines, "Frequency".into(), "Hz", true, None);
+        }
         self.chart.update(cx, |c, cx| {
             if c.axis.as_ref() != axis {
                 c.cursors.clear();
@@ -1390,7 +1455,7 @@ impl Volt {
     /// Makes the boxes for what is picked now.
     pub fn picked(&mut self, cx: &mut Context<Self>) {
         let one = if self.desk.picked.len() == 1 { self.desk.picked.first().copied() } else { None };
-        let about = one.filter(|i| !matches!(self.desk.sheet.items.get(*i), Some(Item::Wire(..) | Item::Other(_)) | None));
+        let about = one.filter(|_| !self.desk.is_deck()).filter(|i| !matches!(self.desk.sheet.items.get(*i), Some(Item::Wire(..) | Item::Other(_)) | None));
         let mut all = vec![];
         let mut form = None;
         match about.and_then(|i| self.desk.sheet.items.get(i)).cloned() {
@@ -1721,6 +1786,9 @@ impl Volt {
         window.focus(&self.focus, cx);
         // A key during a drag: what is dragged is put down first, or the drag would go on from another drawing.
         self.end_move(cx);
+        if self.deck_refuses(id, cx) {
+            return;
+        }
         if !self.goes_on(id) {
             // This only says why there is no report here: none is ever written of a drawing that is not in front.
             if matches!(id, "file.report" | "file.excel" | "file.copy-result") {
@@ -1851,6 +1919,9 @@ impl Volt {
 
     /// Takes a part in hand. A press on the sheet puts it down.
     pub fn take(&mut self, name: &'static str, cx: &mut Context<Self>) {
+        if self.deck_refuses("part.", cx) {
+            return;
+        }
         self.tool = Tool::Put(name);
         self.turn = Turn::default();
         self.desk.picked.clear();
@@ -1874,7 +1945,7 @@ impl Volt {
                         .child(pair("Made by", "Quarter".into()))
                         .children(quarter_kit::settings::company(t))
                         .child(pair("Version", format!("{}, in development", env!("CARGO_PKG_VERSION"))))
-                        .child(pair("Files", "LTspice drawings (.asc), as plain text".into()))
+                        .child(pair("Files", "LTspice drawings (.asc) and SPICE netlists (.cir, .net, .sp), as plain text".into()))
                         .child(pair("Scope files", voltage::proof::line()))
                         .child(pair("Drawn with", quarter_kit::settings::drawn_with()))
                         .into_any_element()

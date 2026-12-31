@@ -25,7 +25,29 @@ pub fn known() -> Vec<Known> {
 /// Reads the limit lines. One line that cannot be read refuses them all, with its number.
 pub fn limits(text: &str) -> Result<Limits, String> {
     // The mean and the spread of the cycles are asked for on a capture only.
-    Limits::read(text, &known(), crate::scope::unit).map_err(|e| cycles::shorter(&e, ""))
+    Limits::read(text, &known(), unit).map_err(|e| cycles::shorter(&e, ""))
+}
+
+/// A unit of a limit on a simulation. Beside those of an instrument, a `.meas` can be a gain in dB, a phase, a plain ratio
+/// (`x` or `V/V`), an energy or a charge.
+fn unit(s: &str) -> Option<(f64, &'static str)> {
+    let t = s.trim();
+    match t {
+        "dB" | "db" | "DB" => return Some((1., "dB")),
+        "deg" | "degrees" | "°" => return Some((1., "°")),
+        "x" | "V/V" | "A/A" | "times" => return Some((1., "")),
+        _ => {}
+    }
+    let (first, rest) = t.split_at(t.chars().next()?.len_utf8());
+    let plain = match rest {
+        "J" => "J",
+        // A bare C is a degree Celsius.
+        "C" => "C",
+        "" if first == "J" => return Some((1., "J")),
+        _ => return crate::scope::unit(t),
+    };
+    let scale = match first { "p" => 1e-12, "n" => 1e-9, "u" | "µ" | "μ" => 1e-6, "m" => 1e-3, "k" if plain == "J" => 1e3, _ => return crate::scope::unit(t) };
+    Some((scale, plain))
 }
 
 /// Where the limits of a drawing are kept: beside it, as `filter.limits.txt` beside `filter.asc`.
@@ -536,10 +558,24 @@ fn unit_of_meas(a: &Answer, m: &meas::Measured, deep: usize) -> &'static str {
     }
     let Some(line) = meas::read(&a.netlist).0.into_iter().find(|x| x.name.eq_ignore_ascii_case(&m.name)) else { return "" };
     match &line.kind {
+        // The area under a power is an energy, and under a current a charge.
+        meas::Kind::Stat(meas::Stat::Integ, e, ..) if m_over_time(a, line.on) => match unit_of_formula(a, e) {
+            "W" => "J",
+            "A" => "C",
+            _ => "",
+        },
         meas::Kind::Stat(meas::Stat::Integ, ..) => "",
         meas::Kind::Stat(_, e, ..) | meas::Kind::FindAt(e, _) | meas::Kind::FindWhen(e, _) => unit_of_formula(a, e),
         meas::Kind::Param(e) => unit_of_param(a, e, deep),
         _ => "",
+    }
+}
+
+/// Whether a `.meas` reads a run in time.
+fn m_over_time(a: &Answer, on: Option<&str>) -> bool {
+    match on {
+        Some(t) => t == "Transient",
+        None => curves(a).is_some_and(|p| p.title == "Transient"),
     }
 }
 

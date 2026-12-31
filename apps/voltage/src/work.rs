@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 pub(crate) use quarter_engine::reach::near;
-use quarter_schematic::{Point, Sheet, netlist_with, nets, ours};
+use quarter_schematic::{LIBRARY_HEAD, Point, Sheet, netlist_with, nets, ours};
 use quarter_spice::{Analysis, Circuit, Fault, Plot, doubts, meas, run_noted, step};
 
 /// Something to tell the person, and where on the sheet it is.
@@ -84,6 +84,17 @@ pub fn cut_off(bytes: &[u8]) -> Option<&'static str> {
     (!quarter_report::ends_its_line(end)).then_some("its last line has no line break, as in a file that was cut off. If the file is whole, add an empty line at its end")
 }
 
+/// The same for a file by its name. A netlist ends with `.end`, as LTspice and PSpice write it: without that line nobody can see
+/// that a load below the last line is missing, and a limit would pass on what is left.
+pub fn cut_off_in(name: &str, bytes: &[u8]) -> Option<&'static str> {
+    if !quarter_schematic::is_deck(name) {
+        return cut_off(bytes);
+    }
+    let (text, _) = quarter_schematic::decode(bytes);
+    let ends = text.lines().skip(1).any(|l| l.trim().eq_ignore_ascii_case(".end"));
+    (!ends).then_some("the netlist has no .end line, as in a file that was cut off. If the file is whole, write .end as its last line")
+}
+
 /// Works a drawing out. `beside` is the folder it is in, for the files its commands name; nothing outside that
 /// folder is read.
 pub fn work(s: &Sheet, title: &str, beside: Option<&Path>, stop: &AtomicBool) -> Answer {
@@ -140,7 +151,11 @@ fn worked(s: &Sheet, title: &str, files: &dyn Fn(&str) -> Option<String>, stop: 
     let (text, left) = netlist_with(s, title, files);
     let mut a = Answer { netlist: text, ..Answer::default() };
     a.faults = left.into_iter().map(|(i, text)| Said { text: format!("{text}."), at: None, part: Some(i) }).collect();
-    if s.parts().next().is_none() || !a.faults.is_empty() {
+    let empty = match s.deck_text() {
+        Some(t) => t.lines().skip(1).all(|l| l.trim().is_empty()),
+        None => s.parts().next().is_none(),
+    };
+    if empty || !a.faults.is_empty() {
         return a;
     }
     let say = |f: Fault| place(s, f);
@@ -158,12 +173,28 @@ fn worked(s: &Sheet, title: &str, files: &dyn Fn(&str) -> Option<String>, stop: 
             levels.insert(0, step::Level { what: step::What::Param("corner".into()), values: (0..1u32 << draws).map(f64::from).collect(), line: 0 });
         }
     }
+    // PSpice's `.MC 100 ...`: that many runs, the first with every value as it is written.
+    let mut nominal_first = false;
+    match step::mc_runs(&plain) {
+        Err(f) => refused.push(f),
+        // Only where the circuit can be read: a model that is missing is what has to be said then.
+        Ok(Some(_)) if draws == 0 && Circuit::parse(&plain, files).is_ok() => refused.push(Fault { line: 0, about: ".mc".into(), message: "Not checked: .MC asks for random runs, and no value of this circuit has a tolerance. Write one, such as R=1 DEV=5% in the .model of a resistor, or {mc(10k,0.05)} for a value".into() }),
+        Ok(Some(n)) if !random.worst => {
+            nominal_first = true;
+            levels.insert(0, step::Level { what: step::What::Param("run".into()), values: (1..=n as u32).map(f64::from).collect(), line: 0 });
+        }
+        Ok(_) => {}
+    }
+    let many: usize = levels.iter().map(|l| l.values.len()).product();
+    if refused.is_empty() && !levels.is_empty() && many > step::MOST_RUNS {
+        refused.push(Fault { line: 0, about: ".step".into(), message: format!("the steps and the random runs together ask for {many} runs; Voltage works out up to {}. Take fewer random runs or fewer steps", step::MOST_RUNS) });
+    }
     if !refused.is_empty() {
         a.faults = refused.into_iter().map(say).collect();
         return a;
     }
     if !levels.is_empty() {
-        return stepped(a, &levels, &measures, &plain, files, stop, &say, (draws > 0).then_some(random));
+        return stepped(a, &levels, &measures, &plain, files, stop, &say, (draws > 0).then_some(random), nominal_first);
     }
     let c = match Circuit::parse(&plain, files) {
         Ok(c) => c,
@@ -172,14 +203,30 @@ fn worked(s: &Sheet, title: &str, files: &dyn Fn(&str) -> Option<String>, stop: 
             return a;
         }
     };
+    let params = c.params.clone();
     a.models = quarter_spice::models_used(&c);
     a.unused = c.unused.clone().map(|f| say(f).text);
     (a.plots, a.faults, a.doubts) = solve(c, stop, &say);
     a.rough = rough_of(&a.doubts);
+    a.doubts.extend(library_said(&a.netlist));
+    if draws > 0 {
+        a.doubts.push(Said { text: format!("{draws} value{} of this circuit {} a tolerance, and this one run has each of them at its middle. For random runs write .step param run 1 100 1, for the worst case .options worst.", if draws == 1 { "" } else { "s" }, if draws == 1 { "has" } else { "have" }), at: None, part: None });
+    }
     if a.faults.is_empty() {
-        a.meas = meas::work(&measures, &a.plots).into_iter().map(|m| meas_row(None, m)).collect();
+        a.meas = meas::work_with(&measures, &a.plots, &params).into_iter().map(|m| meas_row(None, m)).collect();
     }
     a
+}
+
+/// What a netlist took from Voltage's own library because neither it nor its files had it: the maker's model may be another.
+fn library_said(netlist: &str) -> Option<Said> {
+    let added = netlist.split_once(LIBRARY_HEAD)?.1;
+    let names: Vec<&str> = added.lines().filter_map(|l| {
+        let mut w = l.split_whitespace();
+        w.next().filter(|k| matches!(*k, ".model" | ".subckt"))?;
+        w.next()
+    }).collect();
+    (!names.is_empty()).then(|| Said { text: format!("{}: Voltage's own model was used, because neither the netlist nor its files have one. The one of the maker can give other numbers.", names.join(", ")), at: None, part: None })
 }
 
 /// A result with the run of a `.step` and the curve of a sweep of two sources that it comes from.
@@ -229,7 +276,7 @@ const MOST_LATER: usize = 6;
 /// A drawing with `.step`: each run on its own, then all of them as one answer. A fault of one run ends it, and says
 /// which run it was. The doubts are those of the first run, and those that only a later run has, with its step.
 #[allow(clippy::too_many_arguments)]
-fn stepped(mut a: Answer, levels: &[step::Level], measures: &[meas::Meas], plain: &str, files: &dyn Fn(&str) -> Option<String>, stop: &AtomicBool, say: &dyn Fn(Fault) -> Said, random: Option<step::Random>) -> Answer {
+fn stepped(mut a: Answer, levels: &[step::Level], measures: &[meas::Meas], plain: &str, files: &dyn Fn(&str) -> Option<String>, stop: &AtomicBool, say: &dyn Fn(Fault) -> Said, random: Option<step::Random>, nominal_first: bool) -> Answer {
     let (mut all, mut later) = (vec![], vec![]);
     // Without a seed one is picked, and said, so the runs can be made again.
     let seed = random.and_then(|r| r.seed).unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_secs() % 1_000_000));
@@ -237,7 +284,11 @@ fn stepped(mut a: Answer, levels: &[step::Level], measures: &[meas::Meas], plain
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             break;
         }
-        let draws = random.map(|x| step::draws_for(&x, seed, if x.worst { r.set[0].1 as usize } else { i }));
+        let draws = random.map(|x| match r.set.first() {
+            // Counted and not drawn: each value is its middle one.
+            Some((_, run)) if nominal_first && *run == 1. => quarter_spice::expr::Draws::Count,
+            first => step::draws_for(&x, seed, if x.worst { first.map_or(0, |f| f.1 as usize) } else { i }),
+        });
         let c = match step::circuit_drawn(plain, files, &r, draws) {
             Ok(c) => c,
             Err(f) => {
@@ -246,6 +297,7 @@ fn stepped(mut a: Answer, levels: &[step::Level], measures: &[meas::Meas], plain
             }
         };
         let models = quarter_spice::models_used(&c);
+        let params = c.params.clone();
         a.unused = a.unused.or_else(|| c.unused.clone().map(|f| say(f).text));
         let (plots, faults, doubted) = solve(c, stop, say);
         if !faults.is_empty() {
@@ -255,12 +307,13 @@ fn stepped(mut a: Answer, levels: &[step::Level], measures: &[meas::Meas], plain
         a.rough = a.rough.or_else(|| rough_of(&doubted).map(|d| format!("In the step {}: {d}", r.label)));
         if i == 0 {
             a.doubts = doubted;
+            a.doubts.extend(library_said(&a.netlist));
             a.models = models;
         } else {
             let new: Vec<Said> = doubted.into_iter().filter(|d| !a.doubts.iter().any(|x| x.text == d.text)).collect();
             later.extend(new.into_iter().map(|x| labelled(x, &r.label)));
         }
-        a.meas.extend(meas::work(measures, &plots).into_iter().map(|m| meas_row(Some(&r.label), m)));
+        a.meas.extend(meas::work_with(measures, &plots, &params).into_iter().map(|m| meas_row(Some(&r.label), m)));
         all.push((r, plots));
     }
     let more = later.len().saturating_sub(MOST_LATER);
@@ -334,7 +387,8 @@ fn read_in(beside: Option<&Path>, name: &str, seen: Option<&Seen>) -> Option<Str
     }
     let bytes = quarter_report::read_file(&file, crate::csv::LARGEST_CAPTURE).ok()?;
     let sum = seen.map(|_| quarter_report::sha256(&bytes));
-    let text = String::from_utf8(bytes).unwrap_or_else(|e| e.into_bytes().iter().map(|c| *c as char).collect());
+    // Also UTF-16, as LTspice on Windows saves a file with a "µ" in it.
+    let text = quarter_schematic::decode(&bytes).0.trim_start_matches('\u{feff}').to_string();
     if let (Some(s), Some(sum)) = (seen, sum) {
         s.0.borrow_mut().insert(file, (sum, text.clone()));
     }
@@ -371,6 +425,10 @@ fn place(s: &Sheet, f: Fault) -> Said {
     let part = s.parts().find(|(_, p)| p.name().eq_ignore_ascii_case(&about)).map(|(i, _)| i);
     let at = if part.is_none() { nets(s).named(&f.about).map(|n| n.at) } else { None };
     let mut text = f.message;
+    // A netlist has lines and no places. What is said of a line of a file begins with that file and line already.
+    if s.deck_text().is_some() && f.line > 0 && !text.split(": ").next().is_some_and(|head| head.contains(" line ") && text.contains(": ")) {
+        text = format!("Line {}: {text}", f.line);
+    }
     // "X§U1" is how the simulator must call it, not a person.
     while let Some(i) = text.find('§') {
         let from = text[..i].rfind(|c: char| !c.is_ascii_alphanumeric()).map_or(0, |j| j + 1);

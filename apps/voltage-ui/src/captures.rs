@@ -124,6 +124,8 @@ pub struct Captures {
     pub at: PathBuf,
     limits: Entity<Area>,
     company: Entity<Input>,
+    /// Where a channel of math is typed for `voltage-math.txt`.
+    math: Entity<Input>,
     /// Which scope and probe, and who measured. They are kept in `setup.txt` beside the captures, with the unit.
     equipment: Entity<Input>,
     operator: Entity<Input>,
@@ -209,6 +211,7 @@ impl Captures {
     pub fn dress(&self, t: &quarter_shell::theme::Theme, cx: &mut Context<Volt>) {
         self.limits.update(cx, |i, _| i.theme = t.clone());
         self.company.update(cx, |i, _| i.theme = t.clone());
+        self.math.update(cx, |i, _| i.theme = t.clone());
         for i in [&self.equipment, &self.operator, &self.serial, &self.product, &self.revision, &self.condition] {
             i.update(cx, |i, _| i.theme = t.clone());
         }
@@ -471,6 +474,8 @@ impl Volt {
     pub fn open_captures(&mut self, at: &Path, cx: &mut Context<Self>) {
         // A file that was opened before this and is still being read does not come up over it.
         self.captures_opened += 1;
+        self.capture_spectrum = None;
+        self.spectra.clear();
         let folder = bench::folder_of(at);
         // Before it is read: a change while it is read is then seen as one.
         let list = Inputs::of([folder.join(bench::LIMITS)]);
@@ -508,10 +513,17 @@ impl Volt {
         let product = field("Product, such as flight-computer", None, cx);
         let revision = field("Revision, such as B", None, cx);
         let condition = field("Condition, such as 25 C, 5.0 V in", None, cx);
+        let math = cx.new(|cx| Input::new("New channel: P = CH1 * CH2", theme.clone(), cx));
+        cx.subscribe(&math, |s: &mut Self, _, e, cx| {
+            if matches!(e, InputEvent::Enter { .. }) {
+                s.add_math(cx);
+            }
+        })
+        .detach();
         let chart = cx.new(|cx| Chart::new(self.theme.clone(), cx));
         cx.observe(&chart, |_, _, cx| cx.notify()).detach();
         let (settled, typed) = (bench::limits(&text).ok(), text.replace("\r\n", "\n"));
-        self.captures = Some(Captures { doubtful: None, settled, typed, rolled: ScrollHandle::new(), folder: folder.into(), at: at.into(), limits, company, equipment, operator, serial, filled: setup.clone(), setup, company_was, boxes_let_go: None, product, revision, condition, board_was: Default::default(), board_let_go: None, handed: None, bench: None, bad: closed.clone(), unread: vec![], closed, saved: text, last: None, picked: None, clicked: None, lost: None, let_go: None, chart, behind: false, list, moving: false, again, odd: None });
+        self.captures = Some(Captures { math, doubtful: None, settled, typed, rolled: ScrollHandle::new(), folder: folder.into(), at: at.into(), limits, company, equipment, operator, serial, filled: setup.clone(), setup, company_was, boxes_let_go: None, product, revision, condition, board_was: Default::default(), board_let_go: None, handed: None, bench: None, bad: closed.clone(), unread: vec![], closed, saved: text, last: None, picked: None, clicked: None, lost: None, let_go: None, chart, behind: false, list, moving: false, again, odd: None });
         (self.notice, self.sums) = (None, None);
         self.keep_for_next();
         self.bring_back_limits(cx);
@@ -971,6 +983,20 @@ impl Volt {
         let step = f.time.first().zip(f.time.last()).map_or(0., |(a, z)| (z - a).abs()) / f.time.len().max(2) as f64;
         let around = (3. * (high - low)).max(400. * step);
         let unit = if f.timed { "s" } else { "" };
+        if let Some((from, to)) = self.capture_spectrum.filter(|_| f.timed) {
+            let r = &b.rows[at];
+            // A span chosen on another capture may lie outside this one: then all of this one is taken, and the rows say from when to when.
+            let got = voltage::spectrum::of(&f.time, &r.samples, from, to).or_else(|_| voltage::spectrum::of(&f.time, &r.samples, f64::NEG_INFINITY, f64::INFINITY));
+            let lines: Vec<Curve> = got.iter().map(|s| Curve { name: format!("{} {}", f.name, r.channel).into(), unit: "dB", ink: c(INKS[0]), x: std::rc::Rc::new(s.hz.clone()), y: std::rc::Rc::new(s.db.clone()), run: 0, dashed: false }).collect();
+            self.spectra = vec![(r.channel.clone(), scope::unit(&r.unit).map_or("", |u| u.1), got)];
+            chart.update(cx, |c, cx| {
+                (c.curves, c.axis, c.axis_unit, c.log) = (lines, "Frequency".into(), "Hz", true);
+                c.cursors.clear();
+                c.fit(cx);
+                cx.notify();
+            });
+            return cx.notify();
+        }
         chart.update(cx, |c, cx| {
             (c.curves, c.axis, c.axis_unit, c.log) = (curves, if unit.is_empty() { "sample" } else { "time" }.into(), unit, false);
             c.cursors.clear();
@@ -984,6 +1010,39 @@ impl Volt {
         });
         self.lay_good(clicked.is_none(), cx);
         cx.notify();
+    }
+
+    /// Writes the typed channel into `voltage-math.txt` and reads the captures again.
+    fn add_math(&mut self, cx: &mut Context<Self>) {
+        let Some(k) = &self.captures else { return };
+        if k.dirty(cx) || k.boxes_typed(cx) || k.board_typed(cx) {
+            return self.say("Save the limits and the boxes first: the captures are read again after a new channel.", false, cx);
+        }
+        let (folder, at, line) = (k.folder.clone(), k.at.clone(), k.math.read(cx).text().trim().to_string());
+        match bench::math::add(&folder, &line) {
+            Ok(()) => self.open_captures(&at, cx),
+            Err(e) => self.say(format!("Not added. {e}."), false, cx),
+        }
+    }
+
+    /// Made up: a rail that is switched on, with the power as a channel of math.
+    pub fn ask_power_sample(&mut self, cx: &mut Context<Self>) {
+        match voltage::captures_sample::put_switch_on(&std::env::temp_dir().join("quarter-voltage-example")) {
+            Ok(_) if self.ask_before_leaving(cx, |s, cx| s.ask_power_sample(cx)) => {}
+            Ok(f) if self.may_leave(cx) => self.open_captures(&f, cx),
+            Ok(_) => {}
+            Err(e) => self.say(e, false, cx),
+        }
+    }
+
+    /// The picked capture in time, or its spectrum over the time that is in sight now.
+    fn toggle_capture_spectrum(&mut self, cx: &mut Context<Self>) {
+        self.capture_spectrum = match (self.capture_spectrum, &self.captures) {
+            (None, Some(k)) => Some(k.chart.read(cx).range()),
+            _ => None,
+        };
+        self.spectra.clear();
+        self.show_capture(cx);
     }
 
     /// Back to the first page. Limits that are not saved ask once.
@@ -1399,6 +1458,7 @@ impl Volt {
             .children(k.picked.filter(|_| k.lost.is_none()).map(|i| quarter_kit::dock::region(t).flex().flex_col().debug_selector(|| "curve-panel".into()).flex_none().h(px(self.beside.panel())).when(self.beside.on(), |d| d.flex_shrink(1.).min_h_0())
                 .child(div().flex().flex_none().flex_wrap().items_center().gap_x_2().min_h(px(34.)).px_4().child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(format!("{}, {}", b.files[b.rows[i].file].name, b.rows[i].channel))).when(b.rows[i].unit.is_empty(), |d| d.child(div().text_color(c(t.ink_3)).child("no unit in the file")))
                     .children(self.good_button(b, i, cx))
+                    .when(b.files[b.rows[i].file].timed, |d| d.child(button(t, "capture-spectrum", if self.capture_spectrum.is_some() { "Back to time" } else { "Spectrum" }, None, Kind::Quiet, cx.listener(|s, _, _, cx| s.toggle_capture_spectrum(cx))).debug_selector(|| "capture-spectrum".into())))
                     // The second signal in the colour of its curve, and where the answer was read.
                     .children(clicked.and_then(|v| second(b, i, v)).map(|o| div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(c(INKS[1])).child(format!("and {}", b.rows[o].channel))))
                     .children(clicked.map(|v| div().debug_selector(|| "place".into()).flex_1().min_w(px(240.)).truncate().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_2)).child(bench_out::place_says(b, v))))
@@ -1411,7 +1471,10 @@ impl Volt {
                 // A mouse click on a button still paints it: GPUI then draws every view again, kept or not.
                 .child(div().debug_selector(|| "curve".into()).flex_1().min_h_0().when(self.beside.on(), |d| d.min_h(px(96.))).px_2().child(k.chart.clone().cached(gpui::StyleRefinement::default().size_full())))
                 // The numbers under the curve scroll when there is no room for all of them. They give way before the words over it.
-                .child(div().id("curve-facts").flex().flex_none().when(self.beside.on(), |d| d.flex_shrink(1000.).min_h_0()).overflow_y_scroll().follows_focus().flex_wrap().gap_x_5().gap_y_1().px_4().py_2().children(bench_out::facts(b, i).into_iter().map(|(n, v)| div().child(div().text_size(px(quarter_kit::scale::NOTE)).text_color(c(t.ink_3)).child(n)).child(div().font_weight(FontWeight::MEDIUM).text_size(px(quarter_kit::scale::LABEL)).child(v)))))));
+                .child(div().id("curve-facts").flex().flex_none().when(self.beside.on(), |d| d.flex_shrink(1000.).min_h_0()).overflow_y_scroll().follows_focus().flex_wrap().gap_x_5().gap_y_1().px_4().py_2()
+                    .children(self.spectra.iter().filter(|_| self.capture_spectrum.is_some()).flat_map(|(_, unit, got)| match got { Ok(s) => s.rows(unit), Err(why) => vec![("Spectrum".to_string(), format!("Not checked: {why}"))] }).map(|(n, v)| div().child(div().text_size(px(quarter_kit::scale::NOTE)).text_color(c(t.ink_3)).child(n)).child(div().font_weight(FontWeight::MEDIUM).text_size(px(quarter_kit::scale::LABEL)).child(v))))
+                    .children(bench_out::facts(b, i).into_iter().map(|(n, v)| div().child(div().text_size(px(quarter_kit::scale::NOTE)).text_color(c(t.ink_3)).child(n)).child(div().font_weight(FontWeight::MEDIUM).text_size(px(quarter_kit::scale::LABEL)).child(v))))
+                    .child(div().flex().items_center().gap_2().child(div().w(px(240.)).h(px(30.)).px_2().flex().items_center().rounded_md().bg(c(t.surface_hover)).child(k.math.clone())).child(button(t, "add-math", "Add channel", None, Kind::Quiet, cx.listener(|s, _, _, cx| s.add_math(cx))))))));
         quarter_kit::dock::split(&t).flex_1().min_h_0().min_w_0().child(left).child(right)
     }
 }

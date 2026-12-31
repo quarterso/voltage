@@ -61,6 +61,9 @@ pub fn simulation_report(title: &str, file: Option<&Path>, unsaved: Option<&quar
         let x_of = |p: &quarter_spice::Plot| -> Vec<f64> { if plot.log { p.x.iter().map(|v| v.max(f64::MIN_POSITIVE).log10()).collect() } else { p.x.clone() } };
         let (x_label, x_unit) = (if plot.log { format!("{}, log10 of", plot.axis) } else { plot.axis.clone() }, plot.axis_unit.to_string());
         let drawn: Vec<_> = columns.iter().filter(|c| !c.3).collect();
+        for c in together(plot, &answer.netlist, &x_label, &x_unit, &mut r.aside) {
+            r.parts.push(Part::Curve(c));
+        }
         for (name, unit, y, _, own) in drawn.iter().take(12) {
             r.parts.push(Part::Curve(Curve {
                 title: name.clone(),
@@ -114,6 +117,67 @@ pub fn simulation_report(title: &str, file: Option<&Path>, unsaved: Option<&quar
     r
 }
 
+/// Curves of one trace that are laid over one another in a report, at most.
+const MOST_TOGETHER: usize = 24;
+/// Traces that have such a picture.
+const MOST_PICTURES: usize = 3;
+
+/// The runs of a `.step` over one another, a picture for each trace: what the sweep does is seen at a glance. The single curves
+/// come after it.
+fn together(plot: &quarter_spice::Plot, netlist: &str, x_label: &str, x_unit: &str, aside: &mut Vec<String>) -> Vec<Curve> {
+    let base = |n: &str| n.split_once(" [").map(|(a, _)| a.to_string());
+    let mut names: Vec<String> = voltage::deck::shown(netlist);
+    names.extend(plot.series.iter().filter(|s| !s.inner && s.unit == "V").filter_map(|s| base(&s.name)));
+    let mut done: Vec<String> = vec![];
+    let mut out = vec![];
+    for name in names {
+        if out.len() == MOST_PICTURES {
+            break;
+        }
+        if done.iter().any(|d| d.eq_ignore_ascii_case(&name)) {
+            continue;
+        }
+        done.push(name.clone());
+        let runs: Vec<&quarter_spice::Series> = plot.series.iter().filter(|s| base(&s.name).is_some_and(|b| b.eq_ignore_ascii_case(&name)) && s.values.len() == plot.x.len()).collect();
+        if runs.len() < 2 {
+            continue;
+        }
+        let ac = runs.iter().any(|s| !s.imag.is_empty());
+        let y = |s: &quarter_spice::Series| if s.imag.is_empty() { s.values.clone() } else { voltage::measure::decibels(&s.values, &s.imag) };
+        // The key has room for a few names. With more runs it would run out of the picture.
+        let few = runs.len() <= 5;
+        let label = |s: &quarter_spice::Series| if few { s.name.split_once(" [").map_or(String::new(), |(_, l)| l.trim_end_matches(']').to_string()) } else { String::new() };
+        if runs.len() > MOST_TOGETHER {
+            aside.push(format!("{}: the picture of {name} has the first {MOST_TOGETHER} of its {} runs. All are in the workbook, and every one is held against the limits.", plot.title, runs.len()));
+        }
+        let unit = if ac { "dB" } else { runs[0].unit };
+        out.push(Curve {
+            title: format!("{name}, {} runs together", runs.len()),
+            aside: unit.to_string(),
+            x: if plot.log { plot.x.iter().map(|v| v.max(f64::MIN_POSITIVE).log10()).collect() } else { plot.x.clone() },
+            y: y(runs[0]),
+            plot: Some(Axes { x_label: x_label.into(), x_unit: x_unit.into(), y_label: String::new(), y_unit: unit.to_string(), name: label(runs[0]), over: runs[1..].iter().take(MOST_TOGETHER - 1).map(|s| (label(s), y(s))).collect(), ..Axes::default() }),
+            ..Curve::default()
+        });
+    }
+    out
+}
+
+/// The report with how far each `.meas` spreads over the runs of a `.step` or of `.MC`, and how many runs pass its limit.
+pub fn with_spread(mut r: Report, answer: &Answer, verdicts: &[Verdict]) -> Report {
+    let all = voltage::meas_stats::over(&answer.meas, verdicts);
+    if all.is_empty() {
+        return r;
+    }
+    let rows = all.iter().map(|s| {
+        let held = s.passed + s.failed + s.open;
+        let value = |v: f64| Cell::Shown(v, quarter_report::text(v, s.unit));
+        vec![Cell::from(s.name.as_str()), Cell::from(format!("{} of {}", s.found, s.found + s.missing)), value(s.min), value(s.mean), value(s.max), value(s.sd), Cell::from(if held == 0 { "no limit".to_string() } else { format!("{} of {held}, {:.0} %", s.passed, s.passed as f64 / held as f64 * 100.) })]
+    }).collect();
+    r.parts.push(Part::Table(Table { title: "Spread over the runs".into(), head: ["Name", "Runs with a value", "Lowest", "Mean", "Highest", "Standard deviation", "Runs that pass"].map(String::from).to_vec(), rows }));
+    r
+}
+
 /// The report with the limits of the drawing: PASS, FAIL and Not checked as the window shows them, and every limit that could
 /// not be read as not checked.
 pub fn with_limits(mut r: Report, verdicts: &[Verdict], limits: usize, bad: &[(usize, String)], unread: &[(String, String)]) -> Report {
@@ -132,7 +196,7 @@ pub fn with_worst(mut r: Report, w: &voltage::spread::Worst) -> Report {
     r.limits += w.limits;
     r.verdicts.extend(w.verdicts());
     r.parts.push(Part::Head("Worst case of the tolerances".into()));
-    r.parts.push(Part::Text(format!("{}. {}", w.headline().trim_end_matches('.'), w.how())));
+    r.parts.push(Part::Text(format!("{}. {}{}", w.headline().trim_end_matches('.'), w.how(), w.yield_words().map_or(String::new(), |y| format!(" {y}")))));
     let number = |v: Option<f64>, row: &voltage::spread::Row| v.map_or(Cell::Empty, |v| Cell::Shown(v, row.number(v)));
     let rows = w.rows.iter().map(|x| vec![Cell::from(x.of()), Cell::from(x.answer.word()), Cell::from(x.range()), number(x.drawn, x), number(x.lowest.as_ref().map(|l| l.0), x), number(x.highest.as_ref().map(|h| h.0), x), Cell::from(x.worst_with.as_str()), Cell::from(x.moved_words(&w.parts.vary)), Cell::from(x.answer.why())]).collect();
     r.parts.push(Part::Table(Table { title: format!("Limits over {} runs", w.runs), head: ["Limit", "Verdict", "Range", "As drawn", "Lowest", "Highest", "Worst with", "Moved by", "Note"].map(String::from).to_vec(), rows }));
@@ -269,7 +333,7 @@ impl Volt {
         let unsaved = (self.desk.is_dirty() || self.file.is_none()).then_some(&self.desk.sheet);
         let r = simulation_report(&self.title, self.file.as_deref(), unsaved, &self.answer);
         let l = &self.limits;
-        let r = with_limits(r, &l.verdicts, l.count, &l.bad, &l.unread_in_drawing);
+        let r = with_spread(with_limits(r, &l.verdicts, l.count, &l.bad, &l.unread_in_drawing), &self.answer, &l.verdicts);
         if self.spread.running.is_some() {
             return self.say("The worst case is being worked out. Save the report when it is done, or stop it.", false, cx);
         }

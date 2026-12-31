@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::device::{BjtAt, DiodeAt, JfetAt, MosAt, Switch, VdmosAt, ZERO_C, limit_channel, limit_junction, thermal_voltage};
+use crate::device::{BjtAt, DiodeAt, JfetAt, MosAt, Switch, VdmosAt, ZERO_C, given, limit_channel, limit_junction, thermal_voltage};
 use crate::expr::{Expr, Inputs, eval};
 use crate::matrix::Matrix;
 use crate::netlist::{Analysis, Circuit, Fault, Input, Kind, MOST_CORNERS, Scale, Sweep, Wave};
@@ -31,6 +31,8 @@ const FIRST_STEP: f64 = 1e-6;
 const SEEN: f64 = 1e-5;
 /// How far such a formula may be from the straight line between two points, as a part of its span.
 const BENT: f64 = 1e-3;
+/// `.tran ... startup` turns the sources on over this time, as LTspice does.
+const TURNED_ON: f64 = 20e-6;
 /// A jump in a formula of `time` is taken in a step this short, as a part of the widest one.
 const JUMP: f64 = 1e-5;
 
@@ -279,6 +281,10 @@ struct Sim<'a> {
     /// For a hard start: how much of every source is on, and a conductance from every node to ground.
     ramp: f64,
     shunt: f64,
+    /// Where that conductance pulls each node to, for the last way to a point of rest. Empty: to ground.
+    anchor: Vec<f64>,
+    /// How much of the independent sources is on: less than all of it only in the first 20 us of `.tran ... startup`.
+    turned_on: f64,
     /// Nodes held at a start value.
     held: Vec<(usize, f64)>,
     /// The first pass begins at voltages near which junctions conduct.
@@ -408,7 +414,7 @@ impl<'a> Sim<'a> {
         let dc = c.parts.iter().map(|p| match &p.kind { Kind::V(s) | Kind::I(s) => s.dc, _ => 0. }).collect();
         let mut s = Sim {
             c, ready: vec![], dc, temp_c: c.temp_c, size: 0, x: vec![], old: vec![], q: Default::default(), i: Default::default(), gate: vec![], gate_new: vec![], switch: vec![], switch_new: vec![],
-            current: vec![[0.; 3]; c.parts.len()], time: 0., ramp: 1., shunt: 0., held: vec![], fresh: true, looks: vec![vec![]; c.parts.len()], rough: None, rough_kept: (0, 0, 0.),
+            current: vec![[0.; 3]; c.parts.len()], time: 0., ramp: 1., shunt: 0., anchor: vec![], turned_on: 1., held: vec![], fresh: true, looks: vec![vec![]; c.parts.len()], rough: None, rough_kept: (0, 0, 0.),
         };
         s.prepare();
         s
@@ -557,7 +563,7 @@ impl<'a> Sim<'a> {
                     out[0] = x[*at];
                 }
                 (Kind::V(s), Ready::Branch(at)) => {
-                    let e = { let w = &s.wave; match mode { Mode::Time { .. } => w.at(time).unwrap_or(self.dc[n]), _ => self.dc[n] } } * ramp;
+                    let e = { let w = &s.wave; match mode { Mode::Time { .. } => w.at(time).unwrap_or(self.dc[n]), _ => self.dc[n] } } * ramp * self.turned_on;
                     for (r, c, g) in [(v[0], *at, 1.), (v[1], *at, -1.), (*at, v[0], 1.), (*at, v[1], -1.)] {
                         p.add(r, c, g);
                     }
@@ -566,7 +572,7 @@ impl<'a> Sim<'a> {
                     out[0] = x[*at];
                 }
                 (Kind::I(s), _) => {
-                    let i = match mode { Mode::Time { .. } => s.wave.at(time).unwrap_or(self.dc[n]), _ => self.dc[n] } * ramp;
+                    let i = match mode { Mode::Time { .. } => s.wave.at(time).unwrap_or(self.dc[n]), _ => self.dc[n] } * ramp * self.turned_on;
                     p.current(v[0], v[1], i, &[]);
                     out[0] = i;
                 }
@@ -807,8 +813,8 @@ impl<'a> Sim<'a> {
                     let mut gate = 0.;
                     let mut back = 0.;
                     for (n, (to, u, junction)) in [(*s, gs, &j.gs), (*d, gd, &j.gd)].into_iter().enumerate() {
-                        let e = crate::expr::safe_exp(u / j.vt);
-                        let (i, c) = (j.is * (e.0 - 1.) + GMIN * u, j.is / j.vt * e.1 + GMIN);
+                        let (i, c) = j.gate(u, junction);
+                        let (i, c) = (i + GMIN * u, c + GMIN);
                         p.current(g, to, sg * i, &[(g, to, c, sg * u)]);
                         let (q, c) = junction.charge(u);
                         let all = sg * i + p.charge(*slot + n, g, to, sg * q, &[(g, to, c, sg * u)]);
@@ -821,14 +827,14 @@ impl<'a> Sim<'a> {
                 }
                 (Kind::S { p: a, n: b, .. }, Ready::Switch { model, state }) => {
                     let u = p.v(*a, *b);
-                    let (g, slope) = switch(model, model.vt, model.vh, u, self.switch[*state], &mut self.switch_new[*state]);
+                    let (g, slope) = switch(model, true, u, self.switch[*state], &mut self.switch_new[*state]);
                     let w = p.v(v[0], v[1]);
                     p.current(v[0], v[1], g * w, &[(v[0], v[1], g, w), (*a, *b, slope * w, u)]);
                     out[0] = g * w;
                 }
                 (Kind::W { by, .. }, Ready::Switch { model, state }) => {
                     let k = branch(&self.ready, *by);
-                    let (g, slope) = switch(model, model.it, model.ih, x[k], self.switch[*state], &mut self.switch_new[*state]);
+                    let (g, slope) = switch(model, false, x[k], self.switch[*state], &mut self.switch_new[*state]);
                     let w = p.v(v[0], v[1]);
                     p.current(v[0], v[1], g * w, &[(v[0], v[1], g, w), (k, 0, slope * w, x[k])]);
                     out[0] = g * w;
@@ -840,6 +846,7 @@ impl<'a> Sim<'a> {
         for u in 1..self.c.nodes.len() {
             if self.shunt > 0. {
                 p.add(u, u, self.shunt);
+                p.rhs(u, self.shunt * self.anchor.get(u).copied().unwrap_or(0.));
             }
         }
         for &(u, volts) in &self.held {
@@ -961,15 +968,9 @@ impl<'a> Sim<'a> {
             s.fresh = true;
         };
         // A conductance from every node to ground, taken away bit by bit.
+        // Where one step is too long, a shorter one is tried from the last that went well.
         reset(self);
-        self.shunt = 1e-2;
-        let mut ok = true;
-        while ok && self.shunt > 1e-13 {
-            ok = self.settle(Mode::Still, 60).is_ok();
-            self.shunt /= 10.;
-        }
-        self.shunt = 0.;
-        if ok && self.settle(Mode::Still, 100).is_ok() {
+        if self.let_go(false) {
             return Ok(());
         }
         // Every source turned up from zero.
@@ -993,7 +994,60 @@ impl<'a> Sim<'a> {
         if at >= 1. {
             return Ok(());
         }
+        // Each node held near where it was, and let go step by step: as a circuit finds its rest in time.
+        reset(self);
+        if self.let_go(true) {
+            return Ok(());
+        }
+        reset(self);
         Err(Fault { message: format!("{} The circuit has no point of rest that could be found. Look for a wrong value or a wrong model there.", first.message), ..first })
+    }
+
+    /// A conductance from every node, taken away bit by bit: to ground, or to where the node was one step before. True when the
+    /// circuit rests without it.
+    fn let_go(&mut self, follow: bool) -> bool {
+        let (mut by, mut last, mut tries) = (10f64, if follow { 1. } else { 1e-2 }, 0);
+        self.anchor = if follow { vec![0.; self.size + 1] } else { vec![] };
+        let mut good: Option<(Vec<f64>, Vec<f64>)> = None;
+        self.shunt = last;
+        let mut ok = false;
+        while tries < 150 {
+            tries += 1;
+            if self.settle(Mode::Still, 60).is_ok() {
+                good = Some((self.x.clone(), self.old.clone()));
+                if follow {
+                    self.anchor.clone_from(&self.x);
+                }
+                last = self.shunt;
+                if last <= 1e-12 {
+                    ok = true;
+                    break;
+                }
+                self.shunt = last / by;
+                by = (by * 1.5).min(10.);
+                continue;
+            }
+            match &good {
+                // The largest conductance is too small already: a larger one to begin with.
+                None if last < 1e3 => {
+                    (last, self.fresh) = (last * 100., true);
+                    self.shunt = last;
+                    self.x.fill(0.);
+                }
+                None => break,
+                Some((x, old)) => {
+                    (self.x, self.old) = (x.clone(), old.clone());
+                    by = by.sqrt();
+                    if by < 1.02 {
+                        break;
+                    }
+                    self.shunt = last / by;
+                }
+            }
+        }
+        self.shunt = 0.;
+        self.anchor.clear();
+        ok && self.settle(Mode::Still, 100).is_ok()
     }
 
     fn names(&self) -> Vec<Series> {
@@ -1251,6 +1305,9 @@ impl<'a> Sim<'a> {
                 corners.extend(f.expr.moments());
             }
         }
+        if self.c.startup {
+            corners.push(TURNED_ON.min(end));
+        }
         corners.retain(|t| *t > 0. && *t <= end);
         corners.sort_by(f64::total_cmp);
         corners.dedup_by(|a, b| (*a - *b).abs() <= end * 1e-12);
@@ -1280,6 +1337,7 @@ impl<'a> Sim<'a> {
             }
         } else {
             self.held = self.c.start_at.clone();
+            self.turned_on = if self.c.startup { 0. } else { 1. };
             let out = self.rest();
             self.held.clear();
             out?;
@@ -1327,6 +1385,9 @@ impl<'a> Sim<'a> {
             self.q.rotate_right(1);
             self.i.rotate_right(1);
             self.time = if hit { corner } else { t + h };
+            if self.c.startup {
+                self.turned_on = (self.time / TURNED_ON).min(1.);
+            }
             let solved = self.settle(mode, if count == 0 { 200 } else { 50 });
             let mut trial = steps;
             trial.rotate_right(1);
@@ -1394,8 +1455,14 @@ fn channel(m: &MosAt, p: &mut Pass, sg: f64, [d, g, s, b]: [usize; 4], [gs, ds, 
     }
 }
 
-/// Conductance of a switch, and its slope along what opens it.
-fn switch(m: &Switch, at: f64, half: f64, u: f64, was: bool, now: &mut bool) -> (f64, f64) {
+/// Conductance of a switch, and its slope along what opens it: a voltage, or a current.
+fn switch(m: &Switch, volts: bool, u: f64, was: bool, now: &mut bool) -> (f64, f64) {
+    // PSpice's, on at one value and off at another. Off may be the higher of the two.
+    let (on, off) = if volts { (m.von, m.voff) } else { (m.ion, m.ioff) };
+    if let (Some(on), Some(off)) = (given(on), given(off)) {
+        return m.smooth(u, (on + off) / 2., (on - off) / 2.);
+    }
+    let (at, half) = if volts { (m.vt, m.vh) } else { (m.it, m.ih) };
     if half > 0. {
         *now = if u > at + half { true } else if u < at - half { false } else { was };
         // Within one step it stays as it was, or the solver would chase its own switch.

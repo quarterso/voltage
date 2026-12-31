@@ -6,6 +6,7 @@
 mod side;
 mod board;
 mod chip;
+mod deck;
 mod sheet;
 mod sim_out;
 mod state;

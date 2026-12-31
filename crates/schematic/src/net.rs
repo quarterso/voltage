@@ -173,6 +173,75 @@ pub fn ours(file: &str) -> bool {
     ["opamp.sub", "universalopamp.lib", "universalopamps2.sub", "universalopamps.sub", "standard.dio", "standard.bjt", "standard.mos", "standard.jft", "ltc.lib"].contains(&name.as_str())
 }
 
+/// Stands before what Voltage's own library adds to a netlist that came as a file.
+pub const LIBRARY_HEAD: &str = "* From Voltage's own library: neither this netlist nor its files have these.";
+
+/// The text of every file that the `.include` and `.lib` lines name, and those that these files name, as far as `read` gives them.
+fn named_files(text: &str, read: &dyn Fn(&str) -> Option<String>, depth: usize, out: &mut String) {
+    for l in text.lines() {
+        let l = l.trim();
+        let mut w = l.splitn(2, char::is_whitespace);
+        if !w.next().is_some_and(|k| matches!(k.to_ascii_lowercase().as_str(), ".include" | ".inc" | ".lib")) {
+            continue;
+        }
+        let rest = w.next().unwrap_or_default().trim();
+        // As the simulator reads them: the whole line when that is a file, else its first word, else the file of that name beside
+        // the circuit.
+        let whole = rest.trim_matches(['"', '\'']);
+        let first = match rest.strip_prefix(['"', '\'']) {
+            Some(q) => q.split(['"', '\'']).next().unwrap_or_default(),
+            None => rest.split_whitespace().next().unwrap_or_default(),
+        };
+        let bare = first.rsplit(['\\', '/']).next().unwrap_or_default();
+        let Some(more) = [whole, first, bare].into_iter().filter(|n| !n.is_empty()).find_map(read) else { continue };
+        out.push('\n');
+        *out += &more.lines().map(|x| x.trim_start().trim_start_matches('+').to_string()).collect::<Vec<_>>().join("\n");
+        // A library of hundreds of files that name each other is not walked to its end: 20 MB of models are enough to look in.
+        if depth < 6 && out.len() < 20_000_000 {
+            named_files(&more, read, depth + 1, out);
+        }
+    }
+}
+
+/// The models and subcircuits of Voltage's own library that a netlist uses and that neither it nor its files have.
+fn from_library(out: &str, read: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut defs = out.to_string();
+    named_files(out, read, 0, &mut defs);
+    let mut added = String::new();
+    let mut lines = LIBRARY.lines();
+    while let Some(l) = lines.next() {
+        let take = !l.starts_with('*') && needs(l, out, &defs);
+        let mut block = vec![l];
+        if l.starts_with(".subckt") {
+            for x in lines.by_ref() {
+                block.push(x);
+                if x.starts_with(".ends") {
+                    break;
+                }
+            }
+        }
+        if take {
+            added += &block.join("\n");
+            added.push('\n');
+        }
+    }
+    added
+}
+
+/// A netlist that came as a file: as it stands, line for line, with what it takes from the library before its `.end`.
+fn deck_netlist(text: &str, read: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut lines: Vec<&str> = text.trim_start_matches('\u{feff}').lines().collect();
+    if let Some(end) = lines.iter().skip(1).position(|l| l.trim().eq_ignore_ascii_case(".end")) {
+        lines.truncate(end + 1);
+    }
+    let mut out = lines.join("\n") + "\n";
+    let added = from_library(&out, read);
+    if !added.is_empty() {
+        out += &format!("{LIBRARY_HEAD}\n{added}");
+    }
+    out + ".end\n"
+}
+
 /// The netlist of a drawing, and what in it has no line: its place in the items, and why.
 pub fn netlist(s: &Sheet, title: &str) -> (String, Vec<(usize, String)>) {
     netlist_with(s, title, &|_| None)
@@ -181,6 +250,9 @@ pub fn netlist(s: &Sheet, title: &str) -> (String, Vec<(usize, String)>) {
 /// The same, where `read` gives the text of a file that a `.include` or `.lib` line of the drawing names. A model or
 /// subcircuit that stands in such a file is the maker's: the library of Voltage does not add one of its own beside it.
 pub fn netlist_with(s: &Sheet, title: &str, read: &dyn Fn(&str) -> Option<String>) -> (String, Vec<(usize, String)>) {
+    if let Some(text) = s.deck_text() {
+        return (deck_netlist(text, read), vec![]);
+    }
     let nets = nets(s);
     let mut out = format!("* {}\n", title.replace(['\n', '\r'], " "));
     let mut left = vec![];
@@ -238,34 +310,8 @@ pub fn netlist_with(s: &Sheet, title: &str, read: &dyn Fn(&str) -> Option<String
         }
     }
     // From the library comes only what is used and not given in the drawing, or in a file that it names.
-    let mut defs = out.clone();
-    for l in out.lines() {
-        let mut w = l.split_whitespace();
-        if w.next().is_some_and(|k| matches!(k.to_ascii_lowercase().as_str(), ".include" | ".inc" | ".lib")) {
-            if let Some(text) = w.next().map(|f| f.trim_matches(['"', '\''])).and_then(read) {
-                defs.push('\n');
-                defs += &text.lines().map(|x| x.trim_start().trim_start_matches('+').to_string()).collect::<Vec<_>>().join("\n");
-            }
-        }
-    }
-    let mut lines = LIBRARY.lines();
-    while let Some(l) = lines.next() {
-        let sub = l.starts_with(".subckt");
-        let take = !l.starts_with('*') && needs(l, &out, &defs);
-        let mut block = vec![l];
-        if sub {
-            for x in lines.by_ref() {
-                block.push(x);
-                if x.starts_with(".ends") {
-                    break;
-                }
-            }
-        }
-        if take {
-            out += &block.join("\n");
-            out.push('\n');
-        }
-    }
+    let added = from_library(&out, read);
+    out += &added;
     (out + ".end\n", left)
 }
 
@@ -357,5 +403,21 @@ mod tests {
         assert_eq!(left.iter().map(|l| l.1.as_str()).collect::<Vec<_>>(), ["U2 is a part called LT1001, which Voltage does not know yet", "R1 has no value yet"]);
         s.items.push(Item::Text { at: (0, 0), text: ".model 1N4148 D(Is=1n)".into(), command: true, look: "Left 2".into() });
         assert_eq!(netlist(&s, "t").0.matches(".model 1N4148").count(), 1, "the drawing's own model counts");
+    }
+
+    /// A file keeps its lines and their numbers, and what the library adds stands before its `.end` and says so. A model that
+    /// stands in a file which another file names is the maker's.
+    #[test]
+    fn a_netlist_from_a_file_keeps_its_lines() {
+        let text = "rectifier\r\n\r\nV1 a 0 5\r\nD1 a b 1N4148\r\nR1 b 0 1k\r\n.end\r\nafter the end\r\n";
+        let (out, left) = netlist(&Sheet::deck(text), "x");
+        assert!(left.is_empty());
+        assert_eq!(out.lines().take(5).collect::<Vec<_>>(), ["rectifier", "", "V1 a 0 5", "D1 a b 1N4148", "R1 b 0 1k"]);
+        assert!(out.contains(&format!("{LIBRARY_HEAD}\n.model 1N4148 D(")) && out.ends_with(".end\n") && !out.contains("after the end"), "{out}");
+        let files = |n: &str| match n { "all.lib" => Some(".include deep.lib\n".to_string()), "deep.lib" => Some(".model 1N4148 D(Is=1n)\n".to_string()), _ => None };
+        for line in [".lib all.lib", ".lib \"C:\\my files\\all.lib\"", ".inc deep.lib"] {
+            let (out, _) = netlist_with(&Sheet::deck(&text.replace(".end\r", &format!("{line}\r\n.end\r"))), "x", &files);
+            assert!(!out.contains(LIBRARY_HEAD), "{line}: {out}");
+        }
     }
 }

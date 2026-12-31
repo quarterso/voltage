@@ -63,7 +63,12 @@ pub(crate) fn said(p: &Placed) -> String {
 /// The tolerance that a part has in the drawing: LTspice's `tol=5`, or a bare `5%` behind its value. None when it has none,
 /// and the words when they are no percentage.
 pub fn own(p: &Placed) -> Option<Result<f64, String>> {
-    let text = said(p).replace('=', " = ");
+    own_in(&said(p))
+}
+
+/// The same of what stands behind the nodes of a part.
+fn own_in(said: &str) -> Option<Result<f64, String>> {
+    let text = said.replace('=', " = ");
     let w: Vec<&str> = text.split_whitespace().collect();
     let mut all: Vec<&str> = vec![];
     for (i, x) in w.iter().enumerate() {
@@ -140,10 +145,100 @@ fn nominal(p: &Placed) -> Option<(f64, usize)> {
     (used <= p.value().split_whitespace().count() && !w.get(used).is_some_and(|u| is_unit(u))).then_some((v, used))
 }
 
+/// The value of a resistor, a capacitor or an inductor on a line of a netlist: where it stands in the line, and its number. None
+/// for one that is no plain number, such as `{R1}` or a model.
+fn nominal_on(line: &str) -> Option<(std::ops::Range<usize>, f64)> {
+    let plain = line.split(';').next().unwrap_or_default();
+    let mut words: Vec<(usize, &str)> = vec![];
+    let mut at = 0;
+    for w in plain.split_whitespace() {
+        let from = at + plain[at..].find(w)?;
+        at = from + w.len();
+        words.push((from, w));
+    }
+    let (from, first) = *words.get(3)?;
+    let (from, first) = match first.split_once('=') {
+        // `R1 a b R=10k`
+        Some((k, v)) if k.len() == 1 && !v.is_empty() && words[0].1.get(..1).is_some_and(|c| c.eq_ignore_ascii_case(k)) => (from + 2, v),
+        Some(_) => return None,
+        None => (from, first),
+    };
+    let to = from + first.len();
+    let bare = first.ends_with(|c: char| c.is_ascii_digit() || c == '.');
+    let (to, v) = match words.get(4).filter(|u| bare && is_unit(u.1)) {
+        Some((at, u)) => (at + u.len(), parse_number(&format!("{first}{u}"))?),
+        None => (to, parse_number(first)?),
+    };
+    Some((from..to, v))
+}
+
+/// The parts of a netlist with their tolerances. What stands inside a subcircuit is its maker's and is not varied.
+fn parts_of_deck(text: &str, usual: Usual) -> Parts {
+    let mut out = Parts::default();
+    let mut depth = 0usize;
+    let mut inside = false;
+    let lines: Vec<&str> = text.split('\n').collect();
+    // The first line is the title.
+    for (i, l) in lines.iter().enumerate().skip(1) {
+        let Some(name) = l.split_whitespace().next() else { continue };
+        match name.to_ascii_lowercase().as_str() {
+            ".subckt" => depth += 1,
+            ".ends" => depth = depth.saturating_sub(1),
+            ".end" => break,
+            _ => {}
+        }
+        let Some(letter) = name.chars().next().filter(char::is_ascii_alphabetic).map(|c| c.to_ascii_uppercase()) else { continue };
+        let (usual, unit) = match letter {
+            'R' => (usual.r, "\u{3a9}"),
+            'C' => (usual.c, "F"),
+            'L' => (usual.l, "H"),
+            _ if depth > 0 => continue,
+            other => {
+                let why = match other {
+                    'V' | 'I' => "a source",
+                    'D' => "a diode",
+                    'Q' | 'M' | 'J' => "a transistor",
+                    'X' => "a subcircuit",
+                    _ => "a controlled source or a switch",
+                };
+                out.still.push(Still { name: name.into(), why });
+                continue;
+            }
+        };
+        if depth > 0 {
+            inside = true;
+            continue;
+        }
+        let name = name.to_string();
+        // What stands on the `+` lines below belongs to it.
+        let more: Vec<&str> = lines[i + 1..].iter().map(|l| l.trim()).take_while(|l| l.starts_with('+')).map(|l| l.trim_start_matches('+')).collect();
+        let whole = format!("{} {}", l.split(';').next().unwrap_or_default(), more.join(" "));
+        let said = whole.split_whitespace().skip(3).collect::<Vec<_>>().join(" ");
+        let (tol, mine) = match own_in(&said) {
+            None => (usual, false),
+            Some(Ok(t)) => (t, true),
+            Some(Err(text)) => {
+                out.unread.push(format!("The tolerance of {name} is \"{text}\", which is no percentage under 100. Write it as in LTspice, such as tol=5"));
+                continue;
+            }
+        };
+        match nominal_on(l) {
+            None => out.still.push(Still { name, why: "its value is not one plain number" }),
+            Some((_, v)) if !(v.is_finite() && v != 0.) => out.still.push(Still { name, why: "its value is 0" }),
+            Some(_) if tol == 0. => out.still.push(Still { name, why: "its tolerance is 0 %" }),
+            Some((_, value)) => out.vary.push(Vary { part: i, name, value, unit, tol, own: mine }),
+        }
+    }
+    if inside {
+        out.still.push(Still { name: "The parts inside a .subckt".into(), why: "they belong to its model" });
+    }
+    out
+}
+
 /// A part whose value is varied.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Vary {
-    /// Its place in the items of the sheet.
+    /// Its place in the items of the sheet. In a netlist, its line there, from 0.
     pub part: usize,
     pub name: String,
     pub value: f64,
@@ -181,6 +276,9 @@ impl Parts {
 
 /// The parts of a drawing with the tolerance of each, and those that are left as they are.
 pub fn parts(s: &Sheet, usual: Usual) -> Parts {
+    if let Some(text) = s.deck_text() {
+        return parts_of_deck(text, usual);
+    }
     let mut out = Parts::default();
     for (i, p) in s.parts() {
         let name = p.name().to_string();
@@ -250,6 +348,15 @@ pub fn limits_of(s: &Sheet, others: usize) -> (Vec<Limit>, Vec<(String, String)>
 /// A copy of the drawing with each part at its place between its ends: −1 is the low end of its tolerance, 0 its value and 1
 /// the high end.
 fn at_ends(s: &Sheet, vary: &[Vary], ends: &[f64], number: impl Fn(f64) -> String) -> Sheet {
+    if let Some(text) = s.deck_text() {
+        let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
+        for (v, e) in vary.iter().zip(ends).filter(|(_, e)| **e != 0.) {
+            let Some(l) = lines.get_mut(v.part) else { continue };
+            let Some((at, _)) = nominal_on(l) else { continue };
+            l.replace_range(at, &number(v.value * (1. + e * v.tol)));
+        }
+        return s.with_deck_text(&lines.join("\n"));
+    }
     let mut out = s.clone();
     for (v, e) in vary.iter().zip(ends).filter(|(_, e)| **e != 0.) {
         let Some(Item::Part(p)) = out.items.get_mut(v.part) else { continue };
@@ -376,9 +483,17 @@ pub struct Worst {
     pub finished: bool,
     /// All parts were pushed the way that raises and that lowers each limit, and not only for some of many limits.
     pub pushed: bool,
+    /// Of the random runs: in how many every limit held, and how many were made.
+    pub random: (usize, usize),
 }
 
 impl Worst {
+    /// How many of a lot would hold every limit, as far as the random runs tell. None before they were all made.
+    pub fn yield_words(&self) -> Option<String> {
+        let (good, all) = self.random;
+        (self.finished && all > 0).then(|| format!("Of {all} random runs, {good} held every limit: a yield of {:.0} % if the values lie evenly inside their tolerances. With so few runs that is a rough number.", good as f64 / all as f64 * 100.))
+    }
+
     pub fn failed(&self) -> usize {
         self.rows.iter().filter(|r| r.answer == Held::Crossed).count()
     }
@@ -452,6 +567,8 @@ pub struct Check {
     pushed: bool,
     broken: Option<String>,
     rows: Vec<Row>,
+    /// See [`Worst::random`].
+    random: (usize, usize),
 }
 
 impl Check {
@@ -465,7 +582,7 @@ impl Check {
             return Err(if unread > 0 { "No limit could be read, so there is nothing to hold. As drawn says what is wrong with each line.".into() } else { NO_LIMIT.into() });
         }
         if own_draws(&sheet, beside) {
-            return Err("The drawing has values with a tolerance of its own: mc(), gauss() or the like, or .options worst. Run it as drawn: its limits are held in each of those runs.".into());
+            return Err("The drawing has values with a tolerance of its own: mc(), gauss() or the like, DEV or LOT, or .options worst. Run it as drawn: its limits are held in each of those runs.".into());
         }
         let parts = parts(&sheet, usual);
         if !parts.unread.is_empty() {
@@ -483,7 +600,7 @@ impl Check {
                 plan.push(ends);
             }
         }
-        Ok(Check { sheet, title, beside: beside.map(Path::to_path_buf), limits, unread, parts, usual, plan, whole: false, at: 0, stopped: false, corner_parts: n.min(CORNER_PARTS), pushed: true, broken: None, rows: vec![] })
+        Ok(Check { sheet, title, beside: beside.map(Path::to_path_buf), limits, unread, parts, usual, plan, whole: false, at: 0, stopped: false, corner_parts: n.min(CORNER_PARTS), pushed: true, broken: None, rows: vec![], random: (0, 0) })
     }
 
     /// How many runs are done, and how many there will be. Before the parts are ranked the second is an estimate.
@@ -515,6 +632,9 @@ impl Check {
         }
         let run = self.at;
         self.at += 1;
+        // The random runs are the last ones of the plan.
+        let drawn = self.whole && run >= self.plan.len().saturating_sub(RANDOM) && self.plan.len() > RANDOM;
+        self.random.1 += usize::from(drawn);
         if let Some(f) = a.faults.first() {
             let said = if run == 0 { format!("The drawing was not worked out: {}", f.text) } else { format!("With {} the drawing was not worked out: {}", ends_words(&self.parts.vary, &ends, &[]), f.text) };
             self.broken.get_or_insert(said);
@@ -529,8 +649,10 @@ impl Check {
             }
             return true;
         }
+        let mut good = true;
         for (i, l) in self.limits.iter().enumerate() {
             for v in sim_check::check(&a, &Limits { title: String::new(), all: vec![l.clone()] }) {
+                good &= v.answer == Held::Held;
                 let place = v.place.join(" ");
                 let at = self.rows.iter().position(|r| r.limit == i && r.place == place).unwrap_or_else(|| {
                     self.rows.push(row(i, place, v.what.clone(), l, self.parts.vary.len()));
@@ -539,6 +661,8 @@ impl Check {
                 self.rows[at].take(&v, run, &ends, &self.parts.vary);
             }
         }
+        // A limit that could not be read holds in no run.
+        self.random.0 += usize::from(drawn && good && self.unread == 0);
         true
     }
 
@@ -612,7 +736,7 @@ impl Check {
             r.worst_with = r.worst.as_ref().map_or_else(String::new, |w| ends_words(vary, &w.1, &order));
         }
         rows.sort_by_key(|r| sim_check::rank(&r.answer));
-        Worst { rows, parts: self.parts, usual: self.usual, limits: self.limits.len(), unread: self.unread, runs, planned, stopped: self.stopped, corner_parts: self.corner_parts, finished, pushed: self.pushed }
+        Worst { rows, parts: self.parts, usual: self.usual, limits: self.limits.len(), unread: self.unread, runs, planned, stopped: self.stopped, corner_parts: self.corner_parts, finished, pushed: self.pushed, random: self.random }
     }
 }
 

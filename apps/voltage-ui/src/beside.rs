@@ -333,6 +333,10 @@ impl Volt {
     /// Puts the good curve under the one that is shown, or takes it away when there is no answer for it. With `go`, the chart
     /// goes to the place where the two differ most.
     pub(super) fn lay_good(&mut self, go: bool, cx: &mut Context<Self>) {
+        // The good one is a curve in time, and has no place on a spectrum.
+        if self.capture_spectrum.is_some() {
+            return;
+        }
         let Some(chart) = self.captures.as_ref().map(|k| k.chart.clone()) else { return };
         let under = self.found().map(|f| f.under.clone());
         let to = self.found().and_then(|f| Some((f.out.most.filter(|_| go)?, f.out.around)));

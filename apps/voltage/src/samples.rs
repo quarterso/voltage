@@ -28,6 +28,7 @@ pub const SAMPLES: &[Sample] = &[
     Sample { id: "inverting-amp", title: "Inverting amplifier", about: "An op amp with a gain of −10. The output clips at the supply rails.", show: &["V(in)", "V(out)"], build: inverting },
     Sample { id: "common-emitter", title: "Transistor amplifier", about: "One transistor, biased and amplifying.", show: &["V(in)", "V(out)"], build: common_emitter },
     Sample { id: "mosfet-switch", title: "MOSFET switch", about: "A logic level turns an LED on and off.", show: &["V(gate)", "I(D1)"], build: mosfet_switch },
+    Sample { id: "loop-gain", title: "Loop gain and phase margin", about: "A gain of 1000 and two poles. The phase margin is small: move the second pole up.", show: &["V(out)"], build: loop_gain },
 ];
 
 /// The worked example that the start page opens in one press.
@@ -133,6 +134,23 @@ fn low_pass() -> Sheet {
 
 fn rlc() -> Sheet {
     chain("PULSE(0 1 0 10n 10n 1m 2m)", &[("res", "R1", "100"), ("ind", "L1", "10m")], ("cap", "C1", "10n"), ".tran 600u", "It rings at 1 / (2π √(L C)), about 16 kHz")
+}
+
+/// A loop gain T by itself: 1000 at DC, a pole at 100 Hz (R1, C1) and one at 16 kHz (L1, R1). By hand it crosses 0 dB near
+/// 40 kHz with about 22 degrees of phase margin. The sine is for Time, where a source with only an AC value stands still.
+fn loop_gain() -> Sheet {
+    chain("SINE(0 1 1k) AC 1000", &[("res", "R1", "10k"), ("ind", "L1", "100m")], ("cap", "C1", "159n"), ".ac dec 50 1 1meg", "Read the margins beside the curve. A smaller L1 moves the second pole up")
+}
+
+/// The RC charge a hundred times with parts of 5 % and 10 %: the spread of the time to 63 % and how many are in the limit.
+/// By hand: 1 ms nominal; R and C at their ends give 0.855 to 1.155 ms. It is not one of the SAMPLES, since a run of
+/// `.step` says what it did.
+pub fn tolerance_run() -> Sheet {
+    let mut d = Draw(chain("PULSE(0 5 0 1u 1u 5m 10m)", &[("res", "R1", "{mc(1k,0.05)}")], ("cap", "C1", "{mc(1u,0.1)}"), ".tran 3m", "A hundred runs. Click an empty place to see the spread and the yield at the right"));
+    for (k, line) in [".step param run 1 100 1", ".meas tran t63 WHEN V(out)=3.1606", "* limit t63 value 0.93..1.07 ms"].iter().enumerate() {
+        d.text((96, 432 + 48 * k as i32), line, true);
+    }
+    d.0
 }
 
 fn rectifier() -> Sheet {

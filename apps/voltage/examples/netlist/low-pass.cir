@@ -1,0 +1,22 @@
+Low-pass filter of second order with an op amp from a model file
+* R1 = R2 = 10k, C1 = 22n and C2 = 11n: by hand 1/(2 pi sqrt(R1 R2 C1 C2)) = 1023 Hz, with a Q of 0.707.
+* The .lib line has the folder of another computer. The copy beside this file is read.
+.lib "C:\Users\me\Documents\models\opx1.lib"
+VCC vcc 0 12
+VEE vee 0 -12
+VIN in 0 DC 0 AC 1
+R1 in a 10k tol=1
+R2 a b 10k tol=1
+C1 a out 22n tol=5
+C2 b 0 11n tol=5
+X1 b out vcc vee out OPX1
+RL out 0 {RLOAD}
+.param RLOAD=10k
+.step param RLOAD list 2k 10k 100k
+.ac dec 50 10 100k
+.meas ac fc WHEN vdb(out)=-3.0103
+.meas ac low FIND vdb(out) AT=10
+.probe V(out)
+* limit fc value 990..1060 Hz
+* limit low value -0.1..0.1 dB
+.end

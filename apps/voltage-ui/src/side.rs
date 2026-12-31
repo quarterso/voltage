@@ -157,7 +157,7 @@ impl Volt {
             }
             _ => {
                 let f = self.boxes.form.unwrap_or(Form::Op);
-                body.push(head("sliders", "What to work out".into(), "Pick a part on the sheet to change it").into_any_element());
+                body.push(head("sliders", "What to work out".into(), if self.desk.is_deck() { "The first line of the netlist that says it" } else { "Pick a part on the sheet to change it" }).into_any_element());
                 body.push(self.choices(&ANALYSES, f, cx).into_any_element());
                 body.push(div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).child(f.about()).into_any_element());
                 body.extend(fields(f));
@@ -186,7 +186,20 @@ impl Volt {
         let mut rows: Vec<(&voltage::work::MeasRow, Option<&Verdict>)> = self.answer.meas.iter().take(200).map(|x| (x, voltage::sim_check::for_meas(&self.limits.verdicts, x))).collect();
         // Stable: rows keep the order of the drawing inside each group.
         rows.sort_by_key(|(_, v)| v.map_or(3, |v| voltage::sim_check::rank(&v.answer)));
-        div().flex().flex_col().gap_1().p(px(8.)).rounded(px(14.)).bg(c(quarter_kit::tokens::colour(t, "fill"))).children(rows.into_iter().map(|(x, v)| {
+        // Over the runs of a .step: the spread, the yield and a histogram, before the single runs.
+        let spreads = voltage::meas_stats::over(&self.answer.meas, &self.limits.verdicts).into_iter().map(|s| {
+            let line = |text: String| div().text_size(px(11.)).text_color(c(t.ink_2)).child(text);
+            let tall = s.bins.iter().copied().max().unwrap_or(0).max(1) as f32;
+            let judged = s.passed + s.failed + s.open;
+            div().flex().flex_col().pb_2()
+                .child(div().font_family(t.font_mono).text_size(px(quarter_kit::scale::LABEL)).font_weight(FontWeight::MEDIUM).child(format!("{}: {} runs", s.name, s.found)))
+                .child(line(format!("Mean {}, std dev {}", si(s.mean, s.unit), si(s.sd, s.unit))))
+                .child(line(format!("Min {}, max {}", si(s.min, s.unit), si(s.max, s.unit))))
+                .children((judged > 0).then(|| line(format!("Yield: {} of {judged} pass ({:.1} %), {} fail, {} not checked", s.passed, 100. * s.passed as f64 / judged as f64, s.failed, s.open))))
+                .children((s.missing > 0).then(|| line(format!("Not found in {} runs", s.missing))))
+                .child(div().flex().items_end().gap(px(1.)).h(px(40.)).children(s.bins.iter().map(move |n| div().flex_1().h(px(40. * *n as f32 / tall)).bg(c(t.action)))))
+        }).collect::<Vec<_>>();
+        div().flex().flex_col().gap_1().p(px(8.)).rounded(px(14.)).bg(c(quarter_kit::tokens::colour(t, "fill"))).children(spreads).children(rows.into_iter().map(|(x, v)| {
             let value = x.m.value.map_or_else(|| "not found".to_string(), |v| si(v, x.m.unit));
             let ink = |a: &Held| match a { Held::Held => t.added_ink, Held::Crossed => t.removed_ink, Held::NotChecked(_) => t.ink_3 };
             div().flex().flex_col()

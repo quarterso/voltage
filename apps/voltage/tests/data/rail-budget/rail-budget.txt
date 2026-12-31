@@ -1,0 +1,7 @@
+# Made up: an example of the rail budget. Currents that the schematic does not have.
+ambient 40 C
+regulator U1 dropout 2 V max 1 A theta 50 C/W tjmax 125 C
+regulator U2 dropout 1.1 V max 800 mA theta 90 C/W tjmax 125 C
+U3 120 mA
+D1 +3V3 5 mA
+# U4 has no current yet. Add one, such as: U4 10 mA

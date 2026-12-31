@@ -31,12 +31,17 @@ pub struct Bench {
     pub sim: Option<Result<(Vec<String>, quarter_schematic::Sheet), String>>,
     /// The BOM of the schematic with its sheets, once it is asked for. Or why there is none.
     pub bom: Option<Result<voltage::bom_out::Made, String>>,
+    /// The rail budget of the schematic, once it is asked for. Or why there is none.
+    pub rails: Option<Result<voltage::rail_budget::Budget, String>>,
+    /// Where a current is typed for `rail-budget.txt`.
+    entry: Entity<Input>,
 }
 
 impl Bench {
     pub fn dress(&self, t: &quarter_shell::theme::Theme, cx: &mut Context<Volt>) {
         let t = t.clone();
         self.find.update(cx, |i, _| i.theme = t.clone());
+        self.entry.update(cx, |i, _| i.theme = t.clone());
         self.view.update(cx, |v, cx| {
             v.theme = t;
             v.again(cx);
@@ -123,6 +128,13 @@ impl Volt {
         self.captures = None;
         let (theme, plan) = (self.theme.clone(), Arc::new(b.plan.clone()));
         let view = cx.new(|_| PlanView::new(theme.clone(), plan));
+        let entry = cx.new(|cx| Input::new("Add a current: U3 120 mA", theme.clone(), cx));
+        cx.subscribe(&entry, |s: &mut Self, _, e, cx| {
+            if matches!(e, InputEvent::Enter { .. }) {
+                s.add_to_rail_budget(cx);
+            }
+        })
+        .detach();
         cx.subscribe(&view, |_, _, _: &PlanEvent, cx| cx.notify()).detach();
         let find = cx.new(|cx| Input::new(if b.board { "Find a component or net" } else { "Find a component" }, theme, cx));
         cx.subscribe(&find, |s: &mut Self, _, e, cx| {
@@ -140,8 +152,13 @@ impl Volt {
         .detach();
         self.remember(&path);
         (self.chip, self.sums) = (None, None);
-        self.bench = Some(Bench { title, path, board: Arc::new(b), count, why, view, find, nets, check, sim: None, bom: None });
+        // A schematic with a plan of its rails beside it shows its budget at once.
+        let planned = !b.board && voltage::rail_budget::plan_beside(&path).is_file();
+        self.bench = Some(Bench { title, path, board: Arc::new(b), count, why, view, find, nets, check, sim: None, bom: None, rails: None, entry });
         (self.home, self.notice) = (false, None);
+        if planned {
+            self.rail_budget(cx);
+        }
         cx.notify();
     }
 
@@ -177,6 +194,125 @@ impl Volt {
             .ok();
         })
         .detach();
+    }
+
+    /// The made-up board of the rail budget, from a folder of its own in the temporary folder.
+    pub fn open_rails_sample(&mut self, cx: &mut Context<Self>) {
+        match voltage::rail_budget::put_sample(&std::env::temp_dir().join("quarter-voltage-example")) {
+            Ok(_) if self.ask_before_leaving(cx, |s, cx| s.open_rails_sample(cx)) => {}
+            Ok(f) => self.open_board(&f, cx),
+            Err(e) => self.say(e, false, cx),
+        }
+    }
+
+    /// The rail budget of the open schematic, with all the sheets below it and `rail-budget.txt` beside it.
+    pub fn rail_budget(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.bench.as_ref().filter(|b| !b.board.board).map(|b| b.path.clone()) else { return };
+        let (opened, from) = (self.opened, path.clone());
+        let work = cx.background_spawn(async move { voltage::rail_budget::file(&path) });
+        cx.spawn(async move |this, cx| {
+            let out = work.await;
+            this.update(cx, |s, cx| {
+                if let Some(b) = s.bench.as_mut().filter(|b| s.opened == opened && b.path == from) {
+                    b.rails = Some(out);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Writes the typed line into `rail-budget.txt` and works the budget out again. A line that is not understood stays in
+    /// its field, and nothing is written.
+    pub fn add_to_rail_budget(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = self.bench.as_ref().filter(|b| !b.board.board) else { return };
+        let (path, line) = (d.path.clone(), d.entry.read(cx).text().trim().to_string());
+        match voltage::rail_budget::add(&path, &line) {
+            Ok(b) => {
+                if let Some(d) = self.bench.as_mut() {
+                    d.rails = Some(Ok(b));
+                    d.entry.update(cx, |i, cx| i.set("", cx));
+                }
+                self.say(format!("Added to {}: {line}", voltage::rail_budget::PLAN), true, cx);
+            }
+            Err(e) => self.say(format!("Not added. {e}."), false, cx),
+        }
+        cx.notify();
+    }
+
+    pub fn copy_rail_budget(&mut self, cx: &mut Context<Self>) {
+        let Some(Ok(b)) = self.bench.as_ref().and_then(|d| d.rails.as_ref()) else { return };
+        let text = b.text();
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        self.say("Copied the rail budget as text. It pastes into a spreadsheet as columns.", true, cx);
+    }
+
+    pub fn save_rail_budget(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = &self.bench else { return };
+        let Some(Ok(asked)) = d.rails.clone() else { return };
+        let dir = quarter_kit::save::dir(d.path.parent());
+        let name = format!("{}-rails.csv", d.path.file_stem().unwrap_or_default().to_string_lossy());
+        let rx = cx.prompt_for_new_path(&dir, Some(&name));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(f))) = rx.await {
+                let f = quarter_kit::save::with_extension(f, "csv");
+                quarter_kit::save::used(&f);
+                this.update(cx, |s, cx| {
+                    // The dialog has asked already whether a file that is there may be replaced.
+                    match asked.write(&f, true) {
+                        Ok(()) => s.say(format!("Saved {}.", f.display()), true, cx),
+                        Err(e) => s.say(format!("{}.", e.trim_end_matches('.')), false, cx),
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// The budget to read: what failed and what is not checked first, then each rail with what draws from it.
+    fn rails_view(&self, d: &Bench, rails: &Result<voltage::rail_budget::Budget, String>, cx: &Context<Self>) -> Vec<AnyElement> {
+        use voltage::rail_budget::Word;
+        let t = &self.theme;
+        let mut out = vec![small_title(t, "Rail budget").into_any_element()];
+        let row = |id: &'static str, i: usize, l: String, ink: &str| div().id((id, i)).role(Role::ListItem).aria_label(SharedString::from(l.clone())).pt_1().text_size(px(quarter_kit::scale::LABEL)).text_color(c(ink)).child(l).into_any_element();
+        let b = match rails {
+            Ok(b) => b,
+            Err(e) => {
+                out.push(row("rails-none", 0, format!("No rail budget: {e}."), t.removed_ink));
+                return out;
+            }
+        };
+        out.push(row("rails-head", 0, format!("{}.", b.headline()), t.ink_2));
+        out.extend(b.checks.iter().take(200).enumerate().map(|(i, k)| {
+            let ink = match k.result { Word::Fail => t.removed_ink, Word::NotChecked => t.changed_ink, Word::Pass => t.added_ink };
+            let limit = if k.limit.is_empty() { String::new() } else { format!("limit {}", k.limit) };
+            let says = [k.value.as_str(), limit.as_str(), k.reason.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+            row("rails-check", i, format!("{}: {}, {}. {says}", k.result.says(), k.of, k.what), ink)
+        }));
+        let mut n = 0;
+        for r in b.rails.iter().take(60) {
+            out.push(div().pt_2().font_weight(FontWeight::SEMIBOLD).child(format!("{}: {}", r.title(), r.load_text())).into_any_element());
+            out.push(div().text_size(px(quarter_kit::scale::NOTE)).text_color(c(t.ink_3)).child(r.fed_by.clone()).into_any_element());
+            for x in r.draws.iter().take(80) {
+                n += 1;
+                out.push(row("rails-draw", n, format!("{} {}: {}, {}", x.who, x.value, x.shown(), x.from), if x.amps.is_some() { t.ink_2 } else { t.changed_ink }));
+            }
+            if !r.not_counted.is_empty() {
+                n += 1;
+                out.push(row("rails-draw", n, format!("Not counted: {}", r.not_counted.join(", ")), t.ink_3));
+            }
+        }
+        out.extend(b.notes.iter().enumerate().map(|(i, x)| row("rails-note", i, format!("Note: {x}."), t.ink_3)));
+        out.push(div().pt_2().h(px(34.)).px_2().flex().items_center().rounded_md().bg(c(t.surface_hover)).child(d.entry.clone()).into_any_element());
+        out.push(div().flex().flex_wrap().gap_2().py_2()
+            .child(button(t, "rails-add", "Add line", Some("list-todo"), Kind::Quiet, cx.listener(|s, _, _, cx| s.add_to_rail_budget(cx))))
+            .child(button(t, "rails-again", "Read again", Some("list-todo"), Kind::Quiet, cx.listener(|s, _, _, cx| s.rail_budget(cx))))
+            .child(button(t, "rails-copy", "Copy as text", Some("copy"), Kind::Quiet, cx.listener(|s, _, _, cx| s.copy_rail_budget(cx))))
+            .child(button(t, "rails-save", "Save as CSV", Some("download"), Kind::Quiet, cx.listener(|s, _, _, cx| s.save_rail_budget(cx))))
+            .into_any_element());
+        out
     }
 
     /// The BOM of the open schematic, with all the sheets below it. The file is only read. On the editing page it is the
@@ -362,6 +498,9 @@ impl Volt {
         if let Some(r) = &d.check {
             out.push(self.check_view(r));
         }
+        if let Some(rails) = &d.rails {
+            out.extend(self.rails_view(d, rails, cx));
+        }
         if let Some(sim) = &d.sim {
             out.push(small_title(t, "Simulated at rest").into_any_element());
             let lines = match sim { Ok(s) => s.0.clone(), Err(e) => vec![format!("Not simulated: {e}.")] };
@@ -426,6 +565,7 @@ impl Volt {
             .child(div().flex_none().p_3().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).line_height(relative(1.45)).children(d.count.as_ref().err().filter(|_| !d.board.board).map(|e| div().pb_2().child(format!("Number of nets: not available. {e}.")))).child(d.why.clone())
                 .when(!d.board.board, |x| x.child(div().pt_2().child(button(t, "board-simulate", "Simulate", Some("wire"), Kind::Quiet, cx.listener(|s, _, _, cx| s.simulate_board(cx))))))
                 .when(!d.board.board, |x| x.child(div().pt_2().child(self.bom_button(cx))))
+                .when(!d.board.board, |x| x.child(div().pt_2().child(button(t, "board-rails", "Rail budget", Some("list-todo"), Kind::Quiet, cx.listener(|s, _, _, cx| s.rail_budget(cx))))))
                 .when(!d.board.board, |x| x.child(div().pt_2().child(button(t, "draw-copy", "Edit a copy", Some("wire"), Kind::Quiet, cx.listener(|s, _, _, cx| s.draw_on_copy(cx)))))))
     }
 }

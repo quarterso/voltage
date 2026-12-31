@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::device::{Bjt, Diode, Jfet, Mos, MosSize, Params, Switch, Vdmos};
+use crate::device::{Bjt, Diode, Jfet, Mos, MosSize, Params, Switch, Vdmos, plain_key, says_no_more};
 use crate::expr::{Expr, Inputs, Op, eval};
 use crate::units::{is_unit, parse_number};
 
@@ -199,6 +199,10 @@ pub struct Circuit {
     pub unused: Option<Fault>,
     /// The files, models, subcircuits and functions that the parts of this circuit use.
     pub used: Vec<Used>,
+    /// The parameters of the top level with their values, for the `.meas` lines that name them.
+    pub params: Vec<(String, f64)>,
+    /// `.tran ... startup`: the sources are turned on over the first 20 us, from a circuit in which every one of them is off.
+    pub(crate) startup: bool,
 }
 
 /// Reads a file that a `.include` or `.lib` line names. `None` when it is not there or not allowed.
@@ -225,6 +229,8 @@ struct Sub {
     lines: Vec<Line>,
     models: HashMap<String, Model>,
     subs: HashMap<String, Sub>,
+    /// Another subcircuit of this name stands further on, and is not used.
+    twice: Option<String>,
 }
 
 #[derive(Clone)]
@@ -235,6 +241,30 @@ struct Model {
     line: usize,
     file: Origin,
     at: usize,
+    /// PSpice's `AKO:`: the model that this one is like, but for what it says itself.
+    like: Option<String>,
+    /// PSpice's `DEV` and `LOT` behind a parameter.
+    off: Vec<(String, Off)>,
+    /// Another model of this name with other values stands further on, and is not used.
+    twice: Option<String>,
+}
+
+/// How far a parameter of a model may be off, as PSpice writes it: `R=1 DEV=5% LOT=2%`. `DEV` is drawn for each part by
+/// itself, `LOT` once for all parts of the model.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Off {
+    dev: Option<Tolerance>,
+    lot: Option<Tolerance>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Tolerance {
+    /// "5%" of the value, or a number in its own unit.
+    size: String,
+    /// `DEV/GAUSS`: the number is one sigma. Without it every value inside is as likely.
+    gauss: bool,
+    /// A distribution of the netlist's own, which is not read.
+    other: Option<String>,
 }
 
 type Env = BTreeMap<String, f64>;
@@ -254,17 +284,35 @@ impl Circuit {
         let mut faults = vec![];
         let mut lines = join(text.lines().enumerate().skip(1).map(|(i, l)| Line { n: i + 1, text: l.to_string(), from: None, at: i + 1 }));
         let mut read = vec![];
-        include(&mut lines, files, 0, &mut faults, &mut 0, &mut read);
+        let mut notes = vec![];
+        include(&mut lines, files, 0, &mut faults, &mut notes, &mut 0, &mut read);
+        // Nobody can tell which of the two is meant, so it is said: a power here and in ngspice, exclusive or in the others.
+        if let Some(l) = lines.iter().find(|l| l.text.contains('^') && !l.text.to_ascii_lowercase().starts_with(".meas")) {
+            notes.push(Fault::new(l.n, "", format!("^ is read as a power{}, as in ngspice. In LTspice and PSpice it can be the exclusive or. Write ** for a power, and every program reads the same", l.from.as_ref().map_or(String::new(), |f| format!(" ({f} line {})", l.at)))));
+        }
         let mut used: Vec<Used> = read.into_iter().map(|name| Used { what: "file", name, kind: String::new(), file: None, line: 0 }).collect();
         used.extend(funcs(&mut lines, &mut faults));
-        let mut b = Build { c: Circuit { title, nodes: vec!["0".into()], temp_c: 27., used, ..Circuit::default() }, at: HashMap::from([("0".to_string(), 0), ("gnd".to_string(), 0)]), faults, currents: vec![], couplings: vec![], uses: 0, full: false, tnom: None, tran: None, globals: HashSet::new() };
+        let mut b = Build { c: Circuit { title, nodes: vec!["0".into()], temp_c: 27., used, notes, ..Circuit::default() }, at: HashMap::from([("0".to_string(), 0), ("gnd".to_string(), 0)]), faults, currents: vec![], couplings: vec![], uses: 0, full: false, tnom: None, tran: None, globals: HashSet::new(), said: HashSet::new(), lots: HashMap::new() };
         let mut top = gather(lines, &mut b.faults);
         for (name, v) in set {
+            // `2N2222(VAF)`: a parameter of a model, as `.step NPN 2N2222(VAF) ...` turns it.
+            if let Some((model, key)) = name.split_once('(').map(|(m, k)| (m.trim().to_ascii_lowercase(), k.trim_end_matches(')').trim().to_ascii_lowercase())) {
+                match top.models.get_mut(&model) {
+                    Some(m) => {
+                        let part = match m.kind.as_str() { "npn" | "pnp" => 'q', "d" => 'd', "njf" | "pjf" => 'j', "nmos" | "pmos" | "vdmos" => 'm', _ => ' ' };
+                        m.pairs.retain(|p| plain_key(part, &p.0) != plain_key(part, &key));
+                        m.pairs.push((key, format!("{v:e}")));
+                    }
+                    None => b.fault(0, name, format!("the .step turns the model {model}, which does not stand at the top level of this circuit or its files")),
+                }
+                continue;
+            }
             top.defaults.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
             // Names in expressions are read in small letters, as `.param` writes them down.
             top.defaults.push((name.to_ascii_lowercase(), format!("{v:e}")));
         }
         let env = b.params(&top.defaults, &Env::new());
+        b.c.params = env.iter().map(|(n, v)| (n.clone(), *v)).collect();
         globals(&top, &mut b.globals);
         b.controls(&top, &env);
         let scope = [&top];
@@ -363,7 +411,21 @@ fn says_nothing(word: &str) -> bool {
 /// The most files one netlist may read. Depth alone is no limit: a file that names itself thirty times is 30^9.
 const MOST_INCLUDES: usize = 2000;
 
-fn include(lines: &mut Vec<Line>, files: Files, depth: usize, faults: &mut Vec<Fault>, read: &mut usize, seen: &mut Vec<String>) {
+/// The name of a file without the folders before it, when it has some: `C:\\lib\\opa.lib` is `opa.lib`.
+fn bare(name: &str) -> Option<&str> {
+    let last = name.rsplit(['\\', '/']).next()?.trim();
+    (last.len() < name.len() && !last.is_empty()).then_some(last)
+}
+
+/// Why a model file cannot be used although it was read: its maker encrypted it for one program.
+fn encrypted(text: &str) -> bool {
+    text.lines().take(400).any(|l| {
+        let l = l.trim_start().to_ascii_lowercase();
+        l.starts_with("$cdnencstart") || l.starts_with("* ltspice encrypted file") || l.starts_with(".protect") || l.starts_with("**$encrypted")
+    })
+}
+
+fn include(lines: &mut Vec<Line>, files: Files, depth: usize, faults: &mut Vec<Fault>, notes: &mut Vec<Fault>, read: &mut usize, seen: &mut Vec<String>) {
     let mut out = vec![];
     // Inside a section of a library that nobody asked for.
     let mut skip = false;
@@ -385,12 +447,19 @@ fn include(lines: &mut Vec<Line>, files: Files, depth: usize, faults: &mut Vec<F
         let whole = rest.trim_matches(['"', '\'']).to_string();
         // A name with spaces in it, as LTspice writes a path, is one name.
         let (name, section) = if args.len() > 1 && files(&whole).is_some() { (whole, None) } else { (args.first().cloned().unwrap_or_default(), if key == ".lib" { args.get(1).cloned() } else { None }) };
+        // PSpice's list of its own libraries, which every netlist of it names. A model that is missing then is said by its name.
+        let own = |n: &str| n.eq_ignore_ascii_case("nom.lib") || bare(n).is_some_and(|b| b.eq_ignore_ascii_case("nom.lib"));
+        if own(&name) && files(&name).is_none() && files("nom.lib").is_none() || key == ".lib" && name.is_empty() {
+            notes.push(Fault::new(l.n, "", "nom.lib is the list of PSpice's own libraries, and is not here. Models that the circuit takes from it need a file beside the circuit"));
+            continue;
+        }
         if name.is_empty() {
             faults.push(Fault::new(l.n, "", format!("{key} needs the name of a file")));
             continue;
         }
         // In a library file, `.lib NAME` with no such file is the head of a section, as `.lib FILE NAME` asks for one.
-        if key == ".lib" && section.is_none() && depth > 0 && files(&name).is_none() {
+        // A name with a point or a folder in it is a file that is missing, and that is said.
+        if key == ".lib" && section.is_none() && depth > 0 && !name.contains(['.', '/', '\\']) && files(&name).is_none() {
             skip = true;
             continue;
         }
@@ -404,7 +473,17 @@ fn include(lines: &mut Vec<Line>, files: Files, depth: usize, faults: &mut Vec<F
             faults.push(Fault::new(l.n, &name, "files include each other without end"));
             continue;
         }
-        match files(&name) {
+        // A netlist from another computer names its files with their folders there. The copy beside the circuit is meant.
+        let (mut name, mut found) = (name.clone(), files(&name));
+        if found.is_none()
+            && let Some(short) = bare(&name).map(String::from)
+            && let Some(text) = files(&short)
+        {
+            notes.push(Fault::new(l.n, "", format!("{name} was not read: {short} beside the circuit was read in its place")));
+            (name, found) = (short, Some(text));
+        }
+        match found {
+            Some(text) if encrypted(&text) => faults.push(Fault::new(l.n, &name, format!("Not checked: {name} is encrypted by its maker for one program, so nobody else can read its models. Ask the maker for the plain SPICE model"))),
             Some(text) => {
                 if !seen.contains(&name) {
                     seen.push(name.clone());
@@ -422,10 +501,10 @@ fn include(lines: &mut Vec<Line>, files: Files, depth: usize, faults: &mut Vec<F
                         }
                     }
                 }
-                include(&mut more, files, depth + 1, faults, read, seen);
+                include(&mut more, files, depth + 1, faults, notes, read, seen);
                 out.extend(more);
             }
-            None => faults.push(Fault::new(l.n, &name, format!("the file {name} was not found beside the circuit"))),
+            None => faults.push(Fault::new(l.n, &name, format!("the file {name} was not found beside the circuit. Put a copy of it in the folder of the circuit"))),
         }
     }
     *lines = out;
@@ -505,7 +584,7 @@ fn pieces(text: &str) -> Vec<(bool, String)> {
 }
 
 /// Writes each call of a `.func` out where it stands, until none is left.
-fn expand(text: &str, defs: &HashMap<String, Func>, called: &mut Vec<String>) -> Result<String, String> {
+fn expand(text: &str, defs: &HashMap<String, &Func>, called: &mut Vec<String>) -> Result<String, String> {
     let mut text = text.to_string();
     for _ in 0..4000 {
         match call_once(&text, defs, called)? {
@@ -518,11 +597,11 @@ fn expand(text: &str, defs: &HashMap<String, Func>, called: &mut Vec<String>) ->
 }
 
 /// Writes the first call of a `.func` in the text out. None when there is none.
-fn call_once(text: &str, defs: &HashMap<String, Func>, called: &mut Vec<String>) -> Result<Option<String>, String> {
+fn call_once(text: &str, defs: &HashMap<String, &Func>, called: &mut Vec<String>) -> Result<Option<String>, String> {
     let parts = pieces(text);
     let mut before = String::new();
     for (i, (is_name, word)) in parts.iter().enumerate() {
-        let def = if *is_name { defs.get(&word.to_ascii_lowercase()) } else { None };
+        let def = if *is_name { defs.get(&word.to_ascii_lowercase()).copied() } else { None };
         // The bracket may stand after spaces.
         let open = (i + 1..parts.len()).find(|j| !parts[*j].1.trim().is_empty()).filter(|j| parts[*j].1 == "(");
         let (Some(def), Some(open)) = (def, open) else {
@@ -574,12 +653,22 @@ fn call_once(text: &str, defs: &HashMap<String, Func>, called: &mut Vec<String>)
 /// Takes the `.func` lines out of the circuit and writes every call of them out in the lines that are left.
 /// Gives the functions that were called.
 fn funcs(lines: &mut Vec<Line>, faults: &mut Vec<Fault>) -> Vec<Used> {
-    let mut defs: HashMap<String, Func> = HashMap::new();
-    let mut rest = vec![];
+    // A function that a subcircuit defines is its own: two makers may both write a `.func f(x)`, and each means the one beside it.
+    // So each is kept with the subcircuits around it, by their numbers.
+    let mut defs: Vec<(Vec<usize>, String, Func)> = vec![];
+    let (mut inside, mut subs): (Vec<usize>, usize) = (vec![], 0);
+    let mut rest: Vec<(Vec<usize>, Line)> = vec![];
     for l in std::mem::take(lines) {
         let key = l.text.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
         if !matches!(key.as_str(), ".func" | ".function") {
-            rest.push(l);
+            if key == ".ends" {
+                inside.pop();
+            }
+            rest.push((inside.clone(), l));
+            if key == ".subckt" {
+                subs += 1;
+                inside.push(subs);
+            }
             continue;
         }
         let text = l.text[key.len()..].trim();
@@ -595,25 +684,39 @@ fn funcs(lines: &mut Vec<Line>, faults: &mut Vec<Fault>) -> Vec<Used> {
             faults.push(Fault::new(l.n, ".func", ".func needs a name and what it is, such as: .func twice(x) {2*x}"));
             continue;
         }
-        defs.insert(name, Func { args, body, from: l.from.clone(), at: l.at });
+        defs.push((inside.clone(), name, Func { args, body, from: l.from.clone(), at: l.at }));
     }
-    let mut called = vec![];
+    let mut used: Vec<Used> = vec![];
     if !defs.is_empty() {
-        for l in &mut rest {
-            match expand(&l.text, &defs, &mut called) {
+        // Those that are seen from one place: the inner ones last, so that they count before one of the same name outside.
+        defs.sort_by_key(|d| d.0.len());
+        let mut seen: HashMap<Vec<usize>, HashMap<String, &Func>> = HashMap::new();
+        for (at, l) in &mut rest {
+            let here = seen.entry(at.clone()).or_insert_with(|| defs.iter().filter(|d| at.starts_with(&d.0)).map(|d| (d.1.clone(), &d.2)).collect());
+            if here.is_empty() {
+                continue;
+            }
+            let mut called = vec![];
+            match expand(&l.text, here, &mut called) {
                 Ok(t) => l.text = t,
                 Err(e) => faults.push(Fault::new(l.n, "", e)),
             }
+            for d in called.iter().filter_map(|k| Some((k, here.get(k)?))) {
+                let u = Used { what: "function", name: format!("{}({})", d.0, d.1.args.join(",")), kind: String::new(), file: d.1.from.as_ref().map(|f| f.to_string()), line: d.1.at };
+                if !used.contains(&u) {
+                    used.push(u);
+                }
+            }
         }
     }
-    *lines = rest;
-    called.sort();
-    called.into_iter().filter_map(|k| defs.get(&k).map(|d| Used { what: "function", name: format!("{k}({})", d.args.join(",")), kind: String::new(), file: d.from.as_ref().map(|f| f.to_string()), line: d.at })).collect()
+    *lines = rest.into_iter().map(|r| r.1).collect();
+    used.sort_by(|a, b| a.name.cmp(&b.name));
+    used
 }
 
 /// Sorts the lines of one level into parts, models and subcircuits.
 fn gather(lines: Vec<Line>, faults: &mut Vec<Fault>) -> Sub {
-    let mut s = Sub { file: None, at: 0, ports: vec![], defaults: vec![], lines: vec![], models: HashMap::new(), subs: HashMap::new() };
+    let mut s = Sub { file: None, at: 0, ports: vec![], defaults: vec![], lines: vec![], models: HashMap::new(), subs: HashMap::new(), twice: None };
     let mut it = lines.into_iter();
     while let Some(l) = it.next() {
         let low = l.text.to_ascii_lowercase();
@@ -646,17 +749,20 @@ fn gather(lines: Vec<Line>, faults: &mut Vec<Fault>) -> Sub {
                 sub.ports = words[2..].iter().filter(|w| !w.eq_ignore_ascii_case("params:")).map(|w| w.to_ascii_lowercase()).collect();
                 let own = std::mem::replace(&mut sub.defaults, pairs);
                 sub.defaults.extend(own);
-                s.subs.insert(name.to_ascii_lowercase(), sub);
+                // The first of a name counts, as in ngspice. A file that is read twice is no second one.
+                match s.subs.get_mut(&name.to_ascii_lowercase()) {
+                    Some(first) if first.file == sub.file && first.at == sub.at => {}
+                    Some(first) => _ = first.twice.get_or_insert_with(|| place_of(&sub.file, sub.at)),
+                    None => _ = s.subs.insert(name.to_ascii_lowercase(), sub),
+                }
             }
             ".model" => {
-                let t = model_list(&l.text);
-                let (words, mut pairs) = split(&t);
-                // A word that stands alone, such as LTspice's `pchan`, is a switch that is on.
-                pairs.extend(words.iter().skip(3).map(|w| (w.to_ascii_lowercase(), "1".to_string())));
-                match (words.get(1), words.get(2)) {
-                    (Some(name), Some(kind)) => {
-                        s.models.insert(name.to_ascii_lowercase(), Model { name: name.clone(), kind: kind.to_ascii_lowercase(), pairs, line: l.n, file: l.from.clone(), at: l.at });
-                    }
+                match model_line(&l) {
+                    Some(m) => match s.models.get_mut(&m.name.to_ascii_lowercase()) {
+                        Some(first) if first.kind == m.kind && first.pairs == m.pairs && first.like == m.like && first.off == m.off => {}
+                        Some(first) => _ = first.twice.get_or_insert_with(|| place_of(&m.file, m.at)),
+                        None => _ = s.models.insert(m.name.to_ascii_lowercase(), m),
+                    },
                     _ => faults.push(Fault::new(l.n, "", "a .model needs a name and a type, such as: .model 1N4148 D(Is=2.5n)")),
                 }
             }
@@ -669,6 +775,68 @@ fn gather(lines: Vec<Line>, faults: &mut Vec<Fault>) -> Sub {
         }
     }
     s
+}
+
+/// One `.model` line. None when it has no name or no type.
+fn model_line(l: &Line) -> Option<Model> {
+    let w = pieces_of(&model_list(&l.text));
+    let word = |i: usize| w.get(i).filter(|x| *x != "=" && w.get(i + 1).is_none_or(|n| n != "="));
+    let name = word(1)?.clone();
+    let (mut i, mut like) = (2, None);
+    // `.model Q2 AKO:Q1 NPN(BF=50)` and `.model Q2 AKO: Q1 NPN(BF=50)`
+    if word(2)?.get(..4).is_some_and(|a| a.eq_ignore_ascii_case("ako:")) {
+        i = 3;
+        let mut of = w[2][4..].to_string();
+        if of.is_empty() {
+            of = word(3)?.clone();
+            i = 4;
+        }
+        like = Some(of);
+    }
+    let kind = match (word(i), &like) {
+        (Some(k), _) => {
+            i += 1;
+            k.to_ascii_lowercase()
+        }
+        (None, Some(_)) => String::new(),
+        (None, None) => return None,
+    };
+    let (mut pairs, mut off): (Vec<(String, String)>, Vec<(String, Off)>) = (vec![], vec![]);
+    while i < w.len() {
+        let key = w[i].to_ascii_lowercase();
+        let set = w.get(i + 1).is_some_and(|n| n == "=");
+        let mut parts = key.split('/');
+        let base = parts.next().unwrap_or_default();
+        if let (true, Some(of)) = (matches!(base, "dev" | "lot"), pairs.last().map(|p| p.0.clone())) {
+            let size = w.get(if set { i + 2 } else { i + 1 }).cloned().unwrap_or_default();
+            i += if set { 3 } else { 2 };
+            let mut t = Tolerance { size, gauss: false, other: None };
+            for p in parts {
+                match p {
+                    "gauss" => t.gauss = true,
+                    "uniform" => {}
+                    // `LOT/1`: a group that several models share.
+                    p => t.other = Some(p.to_string()),
+                }
+            }
+            if off.last().is_none_or(|o| o.0 != of) {
+                off.push((of, Off::default()));
+            }
+            if let Some((_, o)) = off.last_mut() {
+                *(if base == "dev" { &mut o.dev } else { &mut o.lot }) = Some(t);
+            }
+        } else if set {
+            pairs.push((key, w.get(i + 2).cloned().unwrap_or_default()));
+            i += 3;
+        } else {
+            // A word that stands alone, such as LTspice's `pchan`, is a switch that is on.
+            if key != "=" {
+                pairs.push((key, "1".into()));
+            }
+            i += 1;
+        }
+    }
+    Some(Model { name, kind, pairs, line: l.n, file: l.from.clone(), at: l.at, like, off, twice: None })
 }
 
 /// A `.model` line with the brackets of its parameter list made spaces: `D(Is=2n)` and `D (Is=2n)` are `D Is=2n`.
@@ -810,6 +978,10 @@ struct Build {
     tran: Option<(f64, f64)>,
     /// The nodes of `.global`, in small letters: one node each, also inside a subcircuit.
     globals: HashSet<String>,
+    /// The models of which it was said what is not used, or that they stand twice.
+    said: HashSet<String>,
+    /// What was drawn for the `LOT` of a parameter of a model: the same for all its parts.
+    lots: HashMap<String, Option<f64>>,
 }
 
 /// The most parts and uses of subcircuits a circuit may have once every subcircuit is written out, and the most
@@ -835,6 +1007,45 @@ impl Build {
         if !self.c.used.iter().any(|u| u.what == what && u.name.eq_ignore_ascii_case(name)) {
             self.c.used.push(Used { what, name: name.to_string(), kind: kind.to_string(), file: file.as_ref().map(|f| f.to_string()), line });
         }
+    }
+
+    /// Says once that a second model or subcircuit of this name is not used.
+    fn say_twice(&mut self, what: &str, name: &str, line: usize, first: &str, second: &Option<String>) {
+        if let Some(second) = second
+            && self.said.insert(format!("twice {what} {}", name.to_ascii_lowercase()))
+        {
+            self.c.notes.push(Fault::new(line, name, format!("the {what} {name} stands twice: {first} is used, and {second} is not")));
+        }
+    }
+
+    /// A value of a model with what PSpice's `DEV` and `LOT` add to it in this run.
+    fn drawn(&mut self, model: &Model, key: &str, x: f64, env: &Env, about: &str) -> f64 {
+        let Some(off) = model.off.iter().find(|o| o.0 == key).map(|o| o.1.clone()) else { return x };
+        let mut sum = 0.;
+        for (t, lot) in [(off.dev, false), (off.lot, true)] {
+            let Some(t) = t else { continue };
+            if let Some(other) = &t.other
+                && self.said.insert(format!("spread {} {key} {other}", model.name))
+            {
+                self.unused(model.line, about, format!("the tolerance of {key} in the model {} is of the kind {other}, which is not read: it is drawn evenly inside its range, and by itself", model.name));
+            }
+            let part = t.size.strip_suffix('%');
+            let size = match value(part.unwrap_or(&t.size), env) {
+                Ok(v) if v.is_finite() => if part.is_some() { x * v / 100. } else { v },
+                _ => {
+                    self.fault(model.line, about, format!("Not checked: the tolerance \"{}\" of {key} in the model {} was not read, so the circuit was not run and nothing was guessed", t.size, model.name));
+                    continue;
+                }
+            };
+            let by = if lot {
+                let at = format!("{} {key}", model.name.to_ascii_lowercase());
+                *self.lots.entry(at).or_insert_with(|| crate::expr::draw(t.gauss, if t.gauss { 3. } else { 1. }))
+            } else {
+                crate::expr::draw(t.gauss, if t.gauss { 3. } else { 1. })
+            };
+            sum += size * by.unwrap_or(0.);
+        }
+        x + sum
     }
 
     fn params(&mut self, pairs: &[(String, String)], outer: &Env) -> Env {
@@ -916,17 +1127,19 @@ impl Build {
     /// The numbers of a model. Words such as the maker's name are not numbers and tell the solver nothing, so they are
     /// left out. A parameter the device reads, or any formula in braces or quotes, that gives no number is a fault on the
     /// line of the model: the model's default is never used in its place.
-    fn model_params(&mut self, model: &Model, env: &Env, known: &[&str], about: &str) -> Params {
+    fn model_params(&mut self, part: char, model: &Model, env: &Env, known: &[&str], about: &str) -> Params {
         let mut p = Params::new();
         for (k, v) in &model.pairs {
+            let key = plain_key(part, k);
             match value(v, env) {
                 Ok(x) if x.is_finite() => {
-                    p.insert(k.clone(), x);
+                    let x = self.drawn(model, k, x, env, about);
+                    p.insert(key.to_string(), x);
                 }
                 Ok(_) => self.fault(model.line, about, format!("Not checked: the model on line {} gives {k} as \"{v}\", which is not a number a circuit can have, so the circuit was not run and nothing was guessed", model.line)),
                 Err(e) => {
                     let formula = v.trim_start().starts_with(['{', '\'', '"']);
-                    if formula || known.contains(&k.as_str()) {
+                    if formula || known.contains(&key) {
                         self.fault(model.line, about, format!("Not checked: the model on line {} gives {k} as \"{v}\", which was not read, so the circuit was not run and nothing was guessed: {e}", model.line));
                     }
                 }
@@ -954,7 +1167,7 @@ impl Build {
                 let key = l.text.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
                 if depth > 0 {
                     match key.as_str() {
-                        ".global" | ".title" | ".backanno" | ".save" | ".probe" | ".plot" | ".print" | ".width" | ".model" | ".param" | ".params" => {}
+                        ".global" | ".title" | ".backanno" | ".save" | ".probe" | ".probe64" | ".watch" | ".plot" | ".print" | ".width" | ".model" | ".param" | ".params" => {}
                         // A hint for the first guess only.
                         ".nodeset" => self.c.notes.push(Fault::new(l.n, &key, format!("{key} inside a subcircuit is not used, so this line did nothing"))),
                         ".options" | ".option" | ".opt" | ".temp" | ".ic" => self.unused(l.n, &key, format!("{key} inside a subcircuit is not used, so this line did nothing")),
@@ -969,7 +1182,9 @@ impl Build {
                 self.fault(l.n, "", why);
                 return;
             }
-            let (w, pairs) = split(&l.text);
+            // `VALUE{...}` and `TABLE{...}` without a space are two words all the same.
+            let text = if matches!(first, 'e' | 'g') { loosen(&l.text) } else { l.text.clone() };
+            let (w, pairs) = split(&text);
             let Some(raw) = w.first() else { continue };
             let name = if prefix.is_empty() { raw.clone() } else { format!("{prefix}{raw}") };
             if self.c.parts.iter().any(|p| p.name.eq_ignore_ascii_case(&name)) {
@@ -982,6 +1197,27 @@ impl Build {
             let short = |b: &mut Build, what: &str| b.fault(l.n, &name, format!("{name} needs {what}"));
             let place = self.c.parts.len();
             let put = |b: &mut Build, nodes: Vec<usize>, kind: Kind| b.c.parts.push(Part { name: name.clone(), line: l.n, nodes, kind, inner: !prefix.is_empty() });
+            if matches!(first, 'e' | 'g') {
+                match shaped(&text) {
+                    None => {}
+                    Some(Err(why)) => {
+                        self.fault(l.n, &name, format!("{name}: {why}"));
+                        continue;
+                    }
+                    Some(Ok(Shaped { out, input, how })) => {
+                        let n: Vec<usize> = out.iter().map(|x| self.node(x, prefix, ports)).collect();
+                        match how {
+                            How::Table(points) => {
+                                if let Some(f) = self.formula(&format!("table({input},{points})"), env, l.n, &name, prefix, ports, place) {
+                                    put(self, n, if first == 'e' { Kind::Bv(f) } else { Kind::Bi(f) });
+                                }
+                            }
+                            How::Laplace(h) => self.laplace(&input, &h, n, first == 'e', env, l.n, &name, prefix, ports),
+                        }
+                        continue;
+                    }
+                }
+            }
             if matches!(first, 'e' | 'f' | 'g' | 'h') {
                 for (k, v) in pairs.iter().filter(|p| matches!(p.0.as_str(), "laplace" | "table" | "freq" | "delay") || p.0 == "m" && parse_number(&p.1) != Some(1.)) {
                     self.fault(l.n, &name, format!("Not checked: {name} has {k}={v}, which is not worked out here, so the circuit was not run and nothing was guessed"));
@@ -993,11 +1229,25 @@ impl Build {
                     // "R1 a b NOISELESS 1k": a model of a resistor before or after the value, as makers' op amps have it.
                     let own = (3..w.len().min(5)).find_map(|i| find_model(scope, &w[i]).filter(|m| matches!((first, m.kind.as_str()), ('r', "res" | "r") | ('c', "cap" | "c") | ('l', "ind" | "l"))).map(|m| (i, m)));
                     let mut w = w.clone();
-                    let from_model = |b: &mut Build, k: &str| own.as_ref().and_then(|(_, m)| m.pairs.iter().find(|p| p.0 == k).map(|p| b.num(&p.1.clone(), env, m.line, &name)));
+                    let from_model = |b: &mut Build, k: &str| own.as_ref().and_then(|(_, m)| {
+                        let text = m.pairs.iter().find(|p| p.0 == k)?.1.clone();
+                        let x = b.num(&text, env, m.line, &name);
+                        Some(b.drawn(m, k, x, env, &name))
+                    });
                     let times = from_model(self, match first { 'r' => "r", 'c' => "c", _ => "l" }).unwrap_or(1.);
                     let warm = [from_model(self, "tc1"), from_model(self, "tc2"), from_model(self, "tnom")];
-                    if let Some((i, _)) = own {
-                        w.remove(i);
+                    if let Some((i, m)) = &own {
+                        w.remove(*i);
+                        self.say_twice("model", &m.name, l.n, &place_of(&m.file, m.at), &m.twice);
+                        let read: &[&str] = match first { 'r' => &["r", "tc1", "tc2", "tnom"], 'c' => &["c"], _ => &["l"] };
+                        let left: Vec<&str> = m.pairs.iter().filter(|p| !read.contains(&p.0.as_str()) && value(&p.1, env).is_ok_and(|v| v != 0.))
+                            // A resistor that is held at another temperature, as makers write one without noise, keeps its value when it has no
+                            // coefficient. In .noise it still counts as one at the temperature of the circuit.
+                            .filter(|p| !(p.0.starts_with("t_") && warm[..2].iter().all(|w| w.is_none_or(|v| v == 0.)) && !m.pairs.iter().any(|q| q.0 == "tce" && value(&q.1, env) != Ok(0.))))
+                            .map(|p| p.0.as_str()).collect();
+                        if !left.is_empty() && self.said.insert(m.name.to_ascii_lowercase()) {
+                            self.unused(l.n, &name, format!("the model {} ({}) has values that are not used: {}", m.name, place_of(&m.file, m.at), left.join(", ")));
+                        }
                     }
                     let (given, used) = match with_unit(&w, 3) {
                         Some((v, n)) => (Some(v), 3 + n),
@@ -1107,6 +1357,10 @@ impl Build {
                     }
                 }
                 'e' | 'g' => {
+                    // `E1 out 0 (in,0) 5`: the nodes may stand in brackets.
+                    let w: Vec<String> = if w.iter().any(|x| x.eq_ignore_ascii_case("value")) { w.clone() } else { w.iter().flat_map(|x| flat(x)).collect() };
+                    let need = |n: usize| w.len() > n;
+                    let pins = |b: &mut Build, n: usize| -> Vec<usize> { w[1..=n].iter().map(|x| b.node(x, prefix, ports)).collect() };
                     let formula = pair("value").or_else(|| pair("vol")).or_else(|| pair("cur")).or_else(|| w.iter().position(|x| x.eq_ignore_ascii_case("value")).and_then(|i| w.get(i + 1).cloned()));
                     if let (true, Some(f)) = (need(2), formula) {
                         let n = pins(self, 2);
@@ -1144,7 +1398,27 @@ impl Build {
                     };
                     // The formula may hold spaces and signs, so it is taken from the line as written.
                     let f = l.text.split_once('=').map_or(f, |(_, r)| r.trim().to_string());
+                    // LTspice writes `tripdv=`, `Rpar=` and others behind the formula.
+                    let (f, more) = tail(&f);
                     let n = pins(self, 2);
+                    let more_of = |k: &str| more.iter().find(|p| p.0 == k).map(|p| p.1.clone());
+                    if let Some(m) = more_of("m").filter(|m| parse_number(m) != Some(1.)) {
+                        self.fault(l.n, &name, format!("Not checked: {name} has m={m}, which is not worked out here, so the circuit was not run and nothing was guessed"));
+                        continue;
+                    }
+                    // How finely the steps are taken there, which the solver decides here by itself.
+                    self.left_out(&more, &["tripdv", "tripdt", "m", "rpar", "laplace", "nfft", "window", "mtol"], l.n, &name);
+                    if let (Some(r), false) = (more_of("rpar"), volts) {
+                        let r = self.num(&r, env, l.n, &name);
+                        if r > 0. {
+                            self.c.parts.push(Part { name: format!("{name}.Rpar"), line: l.n, nodes: n.clone(), kind: Kind::R(Ohms::fixed(r)), inner: true });
+                        }
+                    }
+                    if let Some(h) = more_of("laplace") {
+                        self.laplace(&f, &h, n, volts, env, l.n, &name, prefix, ports);
+                        continue;
+                    }
+                    let place = self.c.parts.len();
                     if let Some(f) = self.formula(&f, env, l.n, &name, prefix, ports, place) {
                         put(self, n, if volts { Kind::Bv(f) } else { Kind::Bi(f) });
                     }
@@ -1160,7 +1434,13 @@ impl Build {
                         }
                         continue;
                     };
-                    let n = pins(self, i - 1);
+                    if let Some(like) = &model.like {
+                        self.fault(l.n, &name, format!("{name} uses the model {}, which is like {like} (AKO), and {like} is not in this circuit or its files", model.name));
+                        continue;
+                    }
+                    self.say_twice("model", &model.name, l.n, &place_of(&model.file, model.at), &model.twice);
+                    // `Q1 c b e [s] MODEL`: the brackets say that it is the substrate, and are no part of its name.
+                    let n: Vec<usize> = w[1..i].iter().map(|x| self.node(if first == 'q' { x.trim_matches(['[', ']']) } else { x }, prefix, ports)).collect();
                     // OFF is a hint for the first guess, and says nothing about the answer.
                     let area = match w.get(i + 1).filter(|x| !x.eq_ignore_ascii_case("off")).cloned().or_else(|| pair("area")) {
                         Some(a) if first != 'm' => self.num(&a, env, l.n, &name),
@@ -1183,17 +1463,17 @@ impl Build {
                         (_, "vdmos") => Vdmos::NAMES,
                         _ => Mos::NAMES,
                     };
-                    let p = self.model_params(&model, env, known, &name);
+                    let p = self.model_params(first, &model, env, known, &name);
                     // Only level 1 is worked out. Another level has other equations, and its numbers would be wrong without a word.
                     if let Some(level) = p.get("level").copied().filter(|lv| *lv != 1. && !(first == 'm' && model.kind == "vdmos")) {
                         let what = match first { 'd' => "diode", 'q' => "bipolar transistor", 'j' => "JFET", _ => "MOSFET" };
                         self.fault(l.n, &name, format!("Not checked: {name} uses the model {} ({}) that is level {level} of a {what}. Voltage works out level 1 only, so the circuit was not run and nothing was guessed", model.name, place_of(&model.file, model.at)));
                         continue;
                     }
-                    let mut left: Vec<&str> = p.keys().map(String::as_str).filter(|k| !known.contains(k) && !["level", "iave", "vpk", "vds", "ron", "qg", "type", "vceo", "icrating", "pchan", "nchan"].contains(k)).collect();
+                    let mut left: Vec<&str> = p.keys().map(String::as_str).filter(|k| !known.contains(k) && !["level", "iave", "vpk", "vds", "ron", "qg", "type", "vceo", "icrating", "pchan", "nchan"].contains(k) && !says_no_more(first, k, &p)).collect();
                     left.sort_unstable();
-                    if !left.is_empty() && !self.c.notes.iter().any(|n| n.line == model.line) {
-                        let say = format!("the model on line {} has values that are not used: {}", model.line, left.join(", "));
+                    if !left.is_empty() && self.said.insert(model.name.to_ascii_lowercase()) {
+                        let say = format!("the model {} ({}) has values that are not used: {}", model.name, place_of(&model.file, model.at), left.join(", "));
                         self.unused(model.line, &name, say);
                     }
                     let size = |b: &mut Build, k: &str, or: f64| pair(k).map_or(or, |t| b.num(&t, env, l.n, &name));
@@ -1249,16 +1529,29 @@ impl Build {
                         self.fault(l.n, &name, format!("{name} uses a model of the type {}, which is not for this part. A switch by a voltage has SW(Vt= Vh=), one by a current has CSW(It= Ih=)", model.kind));
                         continue;
                     }
-                    let p = self.model_params(&model, env, Switch::NAMES, &name);
+                    self.say_twice("model", &model.name, l.n, &place_of(&model.file, model.at), &model.twice);
+                    let mut p = self.model_params(first, &model, env, Switch::NAMES, &name);
                     let mut left: Vec<&str> = p.keys().map(String::as_str).filter(|k| !Switch::NAMES.contains(k)).collect();
                     left.sort_unstable();
-                    // PSpice says at what it is on and at what it is off. Read as Vt=0, it was closed at any voltage above 0.
-                    if left.iter().any(|k| ["von", "voff", "ion", "ioff"].contains(k)) {
-                        self.fault(l.n, &name, format!("Not checked: the switch model {} is written for PSpice, with {}, which is not worked out here, so the circuit was not run and nothing was guessed. Write Vt and Vh, or It and Ih", model.name, left.join(", ")));
-                        continue;
+                    if !left.is_empty() && self.said.insert(model.name.to_ascii_lowercase()) {
+                        self.unused(model.line, &name, format!("the model {} ({}) has values that are not used: {}", model.name, place_of(&model.file, model.at), left.join(", ")));
                     }
-                    if !left.is_empty() && !self.c.notes.iter().any(|n| n.line == model.line) {
-                        self.unused(model.line, &name, format!("the model on line {} has values that are not used: {}", model.line, left.join(", ")));
+                    // PSpice says at what it is on and at what it is off, and its resistance slides between the two. What a
+                    // VSWITCH leaves out is PSpice's: on at 1 V, off at 0 V, 1 ohm and 1 megohm.
+                    let (on, off, at, wide) = if first == 's' { ("von", "voff", "vt", "vh") } else { ("ion", "ioff", "it", "ih") };
+                    let has = |p: &Params, k: &str| p.contains_key(k);
+                    if has(&p, on) || has(&p, off) || matches!(model.kind.as_str(), "vswitch" | "iswitch") && !has(&p, at) && !has(&p, wide) {
+                        if has(&p, at) || has(&p, wide) {
+                            self.fault(l.n, &name, format!("Not checked: the switch model {} has both {on} or {off} and {at} or {wide}. They say the same in two ways, so nothing was guessed. Keep one of them", model.name));
+                            continue;
+                        }
+                        for (k, v) in [(on, if first == 's' { 1. } else { 1e-3 }), (off, 0.), ("ron", 1.), ("roff", 1e6)] {
+                            p.entry(k.into()).or_insert(v);
+                        }
+                        if p[on] == p[off] {
+                            self.fault(l.n, &name, format!("the switch model {} is on and off at the same {}, so it is never one of them", model.name, p[on]));
+                            continue;
+                        }
                     }
                     let mut model = Switch::from_params(&p);
                     (model.ron, model.roff) = (model.ron.max(1e-6), model.roff.max(1e-6));
@@ -1290,6 +1583,7 @@ impl Build {
                     }
                     self.uses += 1;
                     self.mark("subcircuit", which, "", &inner.file, inner.at);
+                    self.say_twice("subcircuit", which, l.n, &place_of(&inner.file, inner.at), &inner.twice);
                     let map: HashMap<String, usize> = inner.ports.iter().zip(outside).map(|(p, o)| (p.clone(), self.node(o, prefix, ports))).collect();
                     // A setting of the call that nothing inside declares or reads changes nothing, and that is said.
                     if !pairs.is_empty() {
@@ -1563,6 +1857,62 @@ impl Build {
         Some(Formula { expr, inputs })
     }
 
+    /// A source that follows a formula through a transfer function, `LAPLACE {V(in)} = {1/(1+s*1m)}`: written out as a chain
+    /// of integrators, so that it holds at rest, over frequency and in time alike. With H = B(s)/A(s) and X = U/A, the
+    /// voltages of the chain are X, s'X, s'^2 X ..., where s' is s over one frequency between the poles, so that no number in
+    /// it is far larger than the others.
+    #[allow(clippy::too_many_arguments)]
+    fn laplace(&mut self, input: &str, transfer: &str, out: Vec<usize>, volts: bool, env: &Env, line: usize, name: &str, prefix: &str, ports: &HashMap<String, usize>) {
+        let read = Expr::parse(transfer).and_then(|e| ratio(&e, env));
+        let (top, under) = match read {
+            Ok(r) => r,
+            Err(why) => return self.fault(line, name, format!("Not checked: the transfer function of {name} was not worked out: {why}. The circuit was not run and nothing was guessed")),
+        };
+        let n = under.len() - 1;
+        if under.iter().all(|v| *v == 0.) || top.len() > under.len() {
+            return self.fault(line, name, format!("Not checked: the transfer function of {name} has more powers of s above the line than below, so its gain grows without end. Add a pole far above the frequencies that you look at"));
+        }
+        if under[0] == 0. {
+            return self.fault(line, name, format!("Not checked: the transfer function of {name} has no end to its gain at rest, as 1/s has none. Write a very slow pole in its place, such as 1/(s+1m)"));
+        }
+        // The input, as a node of its own.
+        let place = self.c.parts.len();
+        let Some(f) = self.formula(input, env, line, name, prefix, ports, place) else { return };
+        let inside = |b: &mut Build, what: &str| b.node(what, &format!("{name}."), &HashMap::new());
+        let u = inside(self, "#in");
+        let add = |b: &mut Build, what: String, nodes: Vec<usize>, kind: Kind| b.c.parts.push(Part { name: format!("{name}.{what}"), line, nodes, kind, inner: true });
+        add(self, "in".into(), vec![u, 0], Kind::Bv(f));
+        let w = if n == 0 { 1. } else { (under[0] / under[n]).abs().powf(1. / n as f64) };
+        let scaled = |p: &[f64], k: usize| p.get(k).copied().unwrap_or(0.) * w.powi(k as i32);
+        let last = scaled(&under, n);
+        let x: Vec<usize> = (0..n).map(|k| inside(self, &format!("#x{k}"))).collect();
+        for k in 0..n {
+            add(self, format!("C{k}"), vec![x[k], 0], Kind::C { c: 1. / w, ic: None });
+            // It only gives the node a way to ground: a million million times smaller than what flows there.
+            add(self, format!("R{k}"), vec![x[k], 0], Kind::R(Ohms::fixed(1e12)));
+            if k + 1 < n {
+                add(self, format!("G{k}"), vec![0, x[k]], Kind::G(x[k + 1], 0, 1.));
+            }
+        }
+        if n > 0 {
+            add(self, "Gin".into(), vec![0, x[n - 1]], Kind::G(u, 0, 1. / last));
+            for k in 0..n {
+                add(self, format!("Gb{k}"), vec![0, x[n - 1]], Kind::G(x[k], 0, -scaled(&under, k) / last));
+            }
+        }
+        // B(s) X, with s'^n X from the equation of the last integrator.
+        let through = scaled(&top, n) / last;
+        let mut inputs = vec![Input::Volt(u, 0)];
+        let mut expr = Expr::Bin(Op::Mul, Box::new(Expr::Num(through)), Box::new(Expr::Var(0)));
+        for (k, node) in x.iter().enumerate() {
+            inputs.push(Input::Volt(*node, 0));
+            let part = Expr::Bin(Op::Mul, Box::new(Expr::Num(scaled(&top, k) - through * scaled(&under, k))), Box::new(Expr::Var(k + 1)));
+            expr = Expr::Bin(Op::Add, Box::new(expr), Box::new(part));
+        }
+        let f = Formula { expr, inputs };
+        self.c.parts.push(Part { name: name.to_string(), line, nodes: out, kind: if volts { Kind::Bv(f) } else { Kind::Bi(f) }, inner: !prefix.is_empty() });
+    }
+
     /// Finds the parts whose current another part watches, once all of them are known.
     fn join_currents(&mut self) {
         for (place, input, name, line) in std::mem::take(&mut self.currents) {
@@ -1742,7 +2092,8 @@ impl Build {
                         self.fault(l.n, "", ".tran must stop after it starts");
                         continue;
                     }
-                    let from_rest = word("uic") || word("startup");
+                    let from_rest = word("uic");
+                    self.c.startup = word("startup") && !from_rest;
                     if !from_rest {
                         let waits: Vec<&str> = self.c.parts.iter().filter(|p| matches!(p.kind, Kind::C { ic: Some(_), .. } | Kind::L { ic: Some(_), .. })).map(|p| p.name.as_str()).collect();
                         if !waits.is_empty() {
@@ -1804,12 +2155,14 @@ impl Build {
                         }
                     }
                 }
-                ".temp" | ".options" | ".option" | ".opt" | ".save" | ".probe" | ".plot" | ".print" | ".backanno" | ".global" | ".title" | ".width" => {}
+                // `.mc` and `.wcase` are made into runs before this, from the text.
+                ".mc" | ".wcase" | ".wcas" | ".probe64" | ".watch" | ".autoconverge" | ".savebias" | ".temp" | ".options" | ".option" | ".opt" | ".save" | ".probe" | ".plot" | ".print" | ".backanno" | ".global" | ".title" | ".width" => {}
                 ".noise" => self.noise_line(l.n, rest, env),
                 ".four" => self.four_line(l.n, rest, env),
                 ".tf" => self.tf_line(l.n, rest),
                 ".step" => self.unused(l.n, &key, format!("{key} is not worked out yet, so this line did nothing")),
-                ".net" | ".meas" | ".measure" | ".func" | ".wave" => self.c.notes.push(Fault::new(l.n, &key, format!("{key} is not worked out yet, so this line did nothing"))),
+                ".loadbias" | ".distribution" => self.unused(l.n, &key, format!("{key} is not worked out, so this line did nothing")),
+                ".net" | ".sens" | ".meas" | ".measure" | ".func" | ".wave" => self.c.notes.push(Fault::new(l.n, &key, format!("{key} is not worked out yet, so this line did nothing"))),
                 _ => self.fault(l.n, &key, format!("Not checked: {key} is not known to Voltage, so the circuit was not run and nothing was guessed")),
             }
         }
@@ -1854,8 +2207,212 @@ fn steps(from: f64, to: f64, step: f64) -> Option<Vec<f64>> {
 }
 
 fn find_model(scope: &[&Sub], name: &str) -> Option<Model> {
-    let name = name.to_ascii_lowercase();
-    scope.iter().rev().find_map(|s| s.models.get(&name)).cloned()
+    let find = |name: &str| scope.iter().rev().find_map(|s| s.models.get(&name.to_ascii_lowercase())).cloned();
+    let mut m = find(name)?;
+    // `AKO`: what the other model says, under what this one says. Ten of them in a row is a circle.
+    for _ in 0..10 {
+        let Some(base) = m.like.as_deref().and_then(find) else { break };
+        let mut pairs: Vec<(String, String)> = base.pairs.into_iter().filter(|p| !m.pairs.iter().any(|q| q.0 == p.0)).collect();
+        pairs.append(&mut m.pairs);
+        let mut off: Vec<(String, Off)> = base.off.into_iter().filter(|o| !m.off.iter().any(|q| q.0 == o.0)).collect();
+        off.append(&mut m.off);
+        if m.kind.is_empty() {
+            m.kind = base.kind;
+        }
+        (m.pairs, m.off, m.like) = (pairs, off, base.like);
+    }
+    Some(m)
+}
+
+/// How a controlled source follows its input when that is no plain gain.
+enum How {
+    /// The numbers x, y, x, y as they stand, with commas.
+    Table(String),
+    /// The transfer function over s.
+    Laplace(String),
+}
+
+struct Shaped {
+    out: [String; 2],
+    /// A formula: PSpice's own, or the voltage between the two nodes that LTspice watches.
+    input: String,
+    how: How,
+}
+
+/// A space between `VALUE`, `TABLE` or `LAPLACE` and the brace behind it.
+fn loosen(text: &str) -> String {
+    let low = text.to_ascii_lowercase();
+    let at = ["value", "table", "laplace"].iter().flat_map(|k| low.match_indices(&format!("{k}{{")).map(|(i, _)| i + k.len()).collect::<Vec<_>>()).filter(|i| text[..*i].matches('{').count() == text[..*i].matches('}').count()).min();
+    at.map_or_else(|| text.to_string(), |i| format!("{} {}", &text[..i], &text[i..]))
+}
+
+/// The words in brackets, however deep: `((0,0),(1,5))` is 0 0 1 5. What stands in braces is one word, as any other is.
+fn flat(word: &str) -> Vec<String> {
+    let mut braces = 0usize;
+    let plain: String = word.chars().map(|c| {
+        match c {
+            '{' => braces += 1,
+            '}' => braces = braces.saturating_sub(1),
+            '(' | ')' | ',' if braces == 0 => return ' ',
+            _ => {}
+        }
+        c
+    }).collect();
+    pieces_of(&plain)
+}
+
+/// `E1 out 0 TABLE {V(a,b)} = (-1,-5) (1,5)` and `E1 out 0 LAPLACE {V(in)} = {1/(1+s)}` of PSpice, and LTspice's
+/// `E1 out 0 a b table=(-1 -5 1 5)` and `Laplace=1/(1+s)`. None when the line has neither word.
+fn shaped(text: &str) -> Option<Result<Shaped, String>> {
+    let w = pieces_of(text);
+    let i = (3..w.len()).find(|i| ["table", "laplace", "freq"].contains(&w[*i].to_ascii_lowercase().as_str()))?;
+    let word = w[i].to_ascii_lowercase();
+    if word == "freq" {
+        return Some(Err("Not checked: a table over frequency (FREQ) is not worked out, so the circuit was not run and nothing was guessed. Write its transfer function with LAPLACE".into()));
+    }
+    let nodes: Vec<String> = w[1..i].iter().flat_map(|x| flat(x)).collect();
+    let equals = |k: usize| w.get(k).is_some_and(|x| x == "=");
+    let (input, from) = match nodes.len() {
+        2 => {
+            let at = i + 1 + usize::from(equals(i + 1));
+            let Some(input) = w.get(at) else { return Some(Err(format!("{word} needs what it follows, such as {} {{V(in)}} = ...", word.to_uppercase()))) };
+            (format!("({input})"), at + 1 + usize::from(equals(at + 1)))
+        }
+        4 if equals(i + 1) => (format!("V({},{})", nodes[2], nodes[3]), i + 2),
+        // A gain and a transfer function: which of them is meant, nobody can tell.
+        n => return Some(Err(format!("Not checked: {word}= stands behind {n} words where two or four nodes belong, so the circuit was not run and nothing was guessed"))),
+    };
+    let rest = w.get(from..).unwrap_or_default();
+    if rest.is_empty() {
+        return Some(Err(format!("{word} has nothing behind it")));
+    }
+    // `m=1` and the like would be read as a part of the function.
+    if rest.iter().any(|x| x == "=") {
+        return Some(Err(format!("Not checked: {} behind {word} was not understood, so the circuit was not run and nothing was guessed", rest.join(" "))));
+    }
+    let how = if word == "table" {
+        let points: Vec<String> = rest.iter().flat_map(|x| flat(x)).collect();
+        if points.len() < 2 || points.len() % 2 != 0 {
+            return Some(Err(format!("TABLE needs pairs, an input and its output, such as (-1,-5) (1,5). It has {}", points.join(" "))));
+        }
+        // One pair is a fixed value. The function takes two or more.
+        let points = if points.len() == 2 { [points.clone(), points].concat() } else { points };
+        How::Table(points.join(","))
+    } else {
+        How::Laplace(rest.join(" "))
+    };
+    Some(Ok(Shaped { out: [nodes[0].clone(), nodes[1].clone()], input, how }))
+}
+
+/// The formula of a B source, and the `name=value` pairs that LTspice writes behind it.
+fn tail(f: &str) -> (String, Vec<(String, String)>) {
+    const KNOWN: [&str; 11] = ["tripdv", "tripdt", "laplace", "nfft", "window", "mtol", "rpar", "cpar", "temp", "ic", "m"];
+    let low = f.to_ascii_lowercase();
+    let mut depth = 0i32;
+    let mut before = ' ';
+    for (i, c) in low.char_indices() {
+        match c {
+            '(' | '{' => depth += 1,
+            ')' | '}' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 && before.is_whitespace() && c.is_ascii_alphabetic() {
+            let word = KNOWN.iter().find(|k| low[i..].starts_with(**k) && {
+                let rest = low[i + k.len()..].trim_start();
+                rest.starts_with('=') && !rest.starts_with("==")
+            });
+            if word.is_some() {
+                return (f[..i].trim().to_string(), split(&f[i..]).1);
+            }
+        }
+        before = c;
+    }
+    (f.to_string(), vec![])
+}
+
+/// The highest power of s that a transfer function may have.
+const MOST_ORDER: usize = 12;
+
+/// A transfer function as two polynomials of s, the lowest power first.
+type Ratio = (Vec<f64>, Vec<f64>);
+
+fn times(a: &[f64], b: &[f64]) -> Vec<f64> {
+    let mut out = vec![0.; a.len() + b.len() - 1];
+    for (i, x) in a.iter().enumerate() {
+        for (k, y) in b.iter().enumerate() {
+            out[i + k] += x * y;
+        }
+    }
+    trimmed(out)
+}
+
+fn trimmed(mut p: Vec<f64>) -> Vec<f64> {
+    while p.len() > 1 && p.last() == Some(&0.) {
+        p.pop();
+    }
+    p
+}
+
+/// Reads `1/(1+s*{tau})^2` as its polynomials. What is no quotient of polynomials, such as `exp(-s*1u)`, is an error.
+fn ratio(e: &Expr, env: &Env) -> Result<Ratio, String> {
+    let of_s = |e: &Expr| {
+        let mut any = false;
+        let _ = e.rewrite::<()>(&mut |x| {
+            any |= matches!(x, Expr::Name(n) if n == "s");
+            Ok(None)
+        });
+        any
+    };
+    let number = |e: &Expr| -> Result<f64, String> {
+        let e = e.rewrite(&mut |x| -> Result<Option<Expr>, String> { Ok(if let Expr::Name(n) = x { env.get(n).map(|v| Expr::Num(*v)) } else { None }) })?;
+        eval(&e, &Inputs { vars: &[], seed: None, time: 0., temp_c: 27. }).map(|s| s.v)
+    };
+    if !of_s(e) {
+        let v = number(e)?;
+        return if v.is_finite() { Ok((vec![v], vec![1.])) } else { Err("a part of the transfer function is no number".into()) };
+    }
+    let out = match e {
+        Expr::Name(_) => (vec![0., 1.], vec![1.]),
+        Expr::Neg(a) => {
+            let (n, d) = ratio(a, env)?;
+            (n.into_iter().map(|v| -v).collect(), d)
+        }
+        Expr::Bin(op @ (Op::Add | Op::Sub), a, b) => {
+            let ((an, ad), (bn, bd)) = (ratio(a, env)?, ratio(b, env)?);
+            let sign = if *op == Op::Add { 1. } else { -1. };
+            let (left, right, under) = if ad == bd { (an, bn, ad) } else { (times(&an, &bd), times(&bn, &ad), times(&ad, &bd)) };
+            let sum = (0..left.len().max(right.len())).map(|i| left.get(i).unwrap_or(&0.) + sign * right.get(i).unwrap_or(&0.)).collect();
+            (trimmed(sum), under)
+        }
+        Expr::Bin(Op::Mul, a, b) => {
+            let ((an, ad), (bn, bd)) = (ratio(a, env)?, ratio(b, env)?);
+            (times(&an, &bn), times(&ad, &bd))
+        }
+        Expr::Bin(Op::Div, a, b) => {
+            let ((an, ad), (bn, bd)) = (ratio(a, env)?, ratio(b, env)?);
+            (times(&an, &bd), times(&ad, &bn))
+        }
+        Expr::Bin(Op::Pow, a, b) if !of_s(b) => {
+            let k = number(b)?;
+            if k != k.trunc() || k.abs() > MOST_ORDER as f64 {
+                return Err(format!("s to the power of {k} is no polynomial of up to order {MOST_ORDER}"));
+            }
+            let (n, d) = ratio(a, env)?;
+            let (mut top, mut under) = (vec![1.], vec![1.]);
+            for _ in 0..k.abs() as usize {
+                (top, under) = (times(&top, &n), times(&under, &d));
+                if top.len().max(under.len()) > MOST_ORDER + 1 {
+                    break;
+                }
+            }
+            if k < 0. { (under, top) } else { (top, under) }
+        }
+        _ => return Err("only sums, products, quotients and whole powers of s are worked out in a transfer function, and no delay such as exp(-s*1u)".into()),
+    };
+    if out.0.len().max(out.1.len()) > MOST_ORDER + 1 {
+        return Err(format!("the transfer function has a higher order than {MOST_ORDER}"));
+    }
+    Ok(out)
 }
 
 /// The nodes that the `.global` lines name, also those inside a subcircuit.

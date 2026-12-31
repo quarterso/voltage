@@ -395,6 +395,7 @@ pub mod edge_time;
 pub mod gate;
 mod load_step;
 pub mod mask_test;
+pub mod math;
 pub mod phase;
 pub mod probe;
 pub mod rule;
@@ -932,6 +933,9 @@ pub struct Bench {
     pub probes: Vec<Probe>,
     pub files: Vec<File>,
     pub rows: Vec<Row>,
+    /// Which rows are channels of math, and how each is made.
+    pub derived: Vec<(usize, math::Math)>,
+    pub math_text: String,
     pub verdicts: Vec<Verdict>,
     /// What in the folder is no capture: notes, data sheets, folders without a table.
     pub others: Vec<String>,
@@ -1889,6 +1893,7 @@ struct Listed {
     alone: bool,
     near: Option<String>,
     setup: Setup,
+    math_text: String,
     power_text: String,
     power_lab: Option<(String, crate::lab::Table)>,
     masks: Vec<(String, Result<String, String>)>,
@@ -1899,6 +1904,10 @@ struct Listed {
 fn list(at: &Path) -> Result<Listed, String> {
     let (folder, alone) = (folder_of(at), at.is_file());
     let setup = read_setup(folder)?;
+    let math_text = math::read(folder)?;
+    if let Err(e) = math::parse(&math_text) {
+        return Err(format!("{} has errors, so nothing was checked:\n{e}", math::MATH));
+    }
     let power_text = crate::power::read(folder)?;
     if let Err(e) = crate::power::parse(&power_text) {
         return Err(format!("{} has errors, so nothing was checked:\n{e}", crate::power::RAILS));
@@ -1921,7 +1930,7 @@ fn list(at: &Path) -> Result<Listed, String> {
             continue;
         }
         // The limits of this folder are no capture that was left out, nor is what was handed over from it.
-        if name.starts_with('.') || name == LIMITS || name == SETUP || name == crate::power::RAILS || lab_of(&path) || [".quarter.txt", ".quarter.half"].iter().any(|e| name.to_ascii_lowercase().ends_with(e)) {
+        if name.starts_with('.') || name == LIMITS || name == SETUP || name == crate::power::RAILS || name == math::MATH || lab_of(&path) || [".quarter.txt", ".quarter.half"].iter().any(|e| name.to_ascii_lowercase().ends_with(e)) {
             continue;
         }
         if path.is_dir() {
@@ -1946,7 +1955,7 @@ fn list(at: &Path) -> Result<Listed, String> {
         all.push(Entry { name: at.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), path: at.to_path_buf(), what: Kept::Capture });
     }
     let near = if folder.join(LIMITS).exists() { None } else { near_limits(folder) };
-    Ok(Listed { alone, near, setup, power_text, power_lab, masks, all })
+    Ok(Listed { alone, near, setup, math_text, power_text, power_lab, masks, all })
 }
 
 /// How long the captures of a folder are together, for how far a reading is.
@@ -1960,6 +1969,7 @@ fn length(all: &[Entry]) -> u64 {
 pub struct Prints {
     files: Vec<(String, String)>,
     others: Vec<String>,
+    math_text: String,
     power_text: String,
     power_lab: Option<(String, crate::lab::Table)>,
     masks: Vec<(String, Result<String, String>)>,
@@ -1967,7 +1977,7 @@ pub struct Prints {
 
 /// Of a folder that was read.
 pub fn prints(b: &Bench) -> Prints {
-    Prints { files: b.files.iter().map(|f| (f.name.clone(), f.sha256.clone())).collect(), others: b.others.clone(), power_text: b.power_text.clone(), power_lab: b.power_lab.clone(), masks: b.masks.clone() }
+    Prints { files: b.files.iter().map(|f| (f.name.clone(), f.sha256.clone())).collect(), others: b.others.clone(), math_text: b.math_text.clone(), power_text: b.power_text.clone(), power_lab: b.power_lab.clone(), masks: b.masks.clone() }
 }
 
 /// Of a folder, or one capture, as it is on the disk now. Every capture is summed and none is parsed. `told` hears the bytes that were
@@ -1975,7 +1985,7 @@ pub fn prints(b: &Bench) -> Prints {
 pub fn prints_on_disk(at: &Path, stop: &AtomicBool, told: &dyn Fn(u64, u64)) -> Result<Prints, String> {
     let l = list(at)?;
     let (total, mut before) = (length(&l.all), 0);
-    let mut p = Prints { power_text: l.power_text, power_lab: l.power_lab, masks: l.masks, ..Prints::default() };
+    let mut p = Prints { math_text: l.math_text, power_text: l.power_text, power_lab: l.power_lab, masks: l.masks, ..Prints::default() };
     for e in l.all {
         if stop.load(Ordering::Relaxed) {
             return Err(STOPPED.into());
@@ -2021,7 +2031,7 @@ pub fn read_one(file: &Path) -> Result<Bench, String> {
 pub fn read_one_with(file: &Path, stop: &AtomicBool) -> Result<Bench, String> {
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let all = vec![Entry { name, path: file.to_path_buf(), what: Kept::Capture }];
-    let l = Listed { alone: true, near: None, setup: Setup::default(), power_text: String::new(), power_lab: None, masks: vec![], all };
+    let l = Listed { alone: true, near: None, setup: Setup::default(), math_text: String::new(), power_text: String::new(), power_lab: None, masks: vec![], all };
     read_listed(file.parent().unwrap_or(Path::new("")), l, stop, &|_, _| {})
 }
 
@@ -2072,7 +2082,8 @@ fn two_signs(text: &str, samples: usize) -> Option<String> {
 
 fn read_listed(folder: &Path, l: Listed, stop: &AtomicBool, told: &dyn Fn(u64, u64)) -> Result<Bench, String> {
     let (total, mut before) = (length(&l.all), 0);
-    let mut b = Bench { folder: folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), alone: l.alone, near: l.near, setup: l.setup, power_text: l.power_text, power_lab: l.power_lab, masks: l.masks, ..Bench::default() };
+    let mut b = Bench { folder: folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), alone: l.alone, near: l.near, setup: l.setup, math_text: l.math_text, power_text: l.power_text, power_lab: l.power_lab, masks: l.masks, ..Bench::default() };
+    let math = math::parse(&b.math_text)?;
     // Folders in it with tables, and how many.
     let mut inside: Vec<String> = vec![];
     for Entry { name, path: p, what } in l.all {
@@ -2173,6 +2184,17 @@ fn read_listed(folder: &Path, l: Listed, stop: &AtomicBool, told: &dyn Fn(u64, u
                     b.rows.push(Row { file: i, channel: ch.name, unit, given: false, measured, rises, cycles, ends, flat, step, unsure, why, samples: ch.samples, band: None, range: 0., probe: None });
                 }
                 (file.time, file.notes, file.empty) = (c.time, c.notes, c.empty);
+                for m in &math {
+                    match math::row(m, i, &b.rows, &file, 0., None) {
+                        Ok(r) => {
+                            file.notes.push(format!("Math: {}", m.text));
+                            file.notes.extend(math::total(&r, &file).map(|t| format!("Math: {t}")));
+                            b.derived.push((b.rows.len(), m.clone()));
+                            b.rows.push(r);
+                        }
+                        Err(why) => file.notes.push(format!("Math: {} was not made. {why}", m.name)),
+                    }
+                }
                 file.notes.extend(b.rows.iter().filter(|r| r.file == i).filter_map(|r| Some((&r.channel, r.measured?.left_out?))).map(|(name, out)| {
                     format!("{name}: the {} {} far from the rest of the waveform. The high and low level, the frequency, the mean and the RMS are without {}. Max and min include {}.", out.words(), if out.samples == 1 { "is" } else { "are" }, if out.samples == 1 { "it" } else { "them" }, if out.samples == 1 { "it" } else { "them" })
                 }));
@@ -2352,6 +2374,20 @@ impl Bench {
                 for k in named(&b.rows, &b.files[i], i, &p.of) {
                     probe::apply(&mut b.rows[k], &b.files[i], p.volts);
                 }
+            }
+        }
+        // The channels of math once more, from the channels as they are now: with their probes and units.
+        for (k, m) in b.derived.clone() {
+            let file = b.rows[k].file;
+            match math::again(&m, file, &b.rows, &b.files[file], b.accuracy, b.offset) {
+                Ok(mut r) => {
+                    // A unit that the limits give it.
+                    if r.unit.is_empty() && b.rows[k].given {
+                        (r.unit, r.given) = (b.rows[k].unit.clone(), true);
+                    }
+                    b.rows[k] = r;
+                }
+                Err(why) => (b.rows[k].measured, b.rows[k].why) = (None, why),
             }
         }
         for r in b.rows.iter_mut() {

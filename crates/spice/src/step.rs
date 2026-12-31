@@ -4,8 +4,8 @@
 //!
 //! The forms read are LTspice's:
 //! `.step param C list 10n 100n 1u`, `.step param R 1k 10k 1k`, `.step oct param F 1k 16k 2`, `.step dec param R 1k 1Meg 3`,
-//! `.step temp -40 85 25`, `.step V1 0 5 1`. A model parameter (`.step NPN 2N2222(VAF) 50 100 25`) is refused in words:
-//! step a `.param` that the model uses.
+//! `.step temp -40 85 25`, `.step V1 0 5 1`, and a parameter of a model, `.step NPN 2N2222(VAF) 50 100 25` or PSpice's
+//! `.STEP RES RMOD(R) 0.9 1.1 0.1`. PSpice's `.MC 100 ...` is a hundred runs with random values, and `.WCASE` every corner.
 
 use crate::netlist::{Circuit, Fault, Files};
 use crate::sim::{Plot, Series};
@@ -14,7 +14,7 @@ use crate::units::{eng, parse_number};
 /// More levels than this are refused, with the line of the first one too many.
 pub const MOST_LEVELS: usize = 3;
 /// More runs than this are refused: each is a whole simulation.
-pub const MOST_RUNS: usize = 200;
+pub const MOST_RUNS: usize = 500;
 /// Points of a curve that has to be put on shared points, at most.
 const MOST_POINTS: usize = 20_000;
 
@@ -120,7 +120,13 @@ fn level(w: &[&str]) -> Result<(What, Vec<f64>), String> {
             What::Temp
         }
         Some(_) if w.get(at + 1).is_some_and(|x| x.contains('(')) => {
-            return Err(format!("stepping a model parameter ({}) is not worked out yet. Step a .param that the model uses instead", w[at + 1]));
+            // `NPN 2N2222(VAF)`: the type says nothing that the model does not say itself.
+            let name = w[at + 1];
+            if !(name.ends_with(')') && name.split_once('(').is_some_and(|(m, k)| !m.is_empty() && k.len() > 1)) {
+                return Err(format!("{name} was not understood. A parameter of a model is written as in .step NPN 2N2222(VAF) 50 100 25"));
+            }
+            at += 2;
+            What::Param(name.to_string())
         }
         Some(_) => {
             let name = w[at];
@@ -219,8 +225,10 @@ pub struct Random {
 pub fn random(text: &str) -> Random {
     let mut r = Random::default();
     for l in text.lines() {
-        let low = l.trim().to_ascii_lowercase();
-        if !(low.starts_with(".option") || low.starts_with(".opt ")) {
+        let low = l.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+        let first = low.split_whitespace().next().unwrap_or_default();
+        r.worst |= matches!(first, ".wcase" | ".wcas");
+        if !(low.starts_with(".option") || low.starts_with(".opt ") || first == ".mc") {
             continue;
         }
         for w in low.split_whitespace().skip(1) {
@@ -232,6 +240,24 @@ pub fn random(text: &str) -> Random {
         }
     }
     r
+}
+
+/// How many runs PSpice's `.MC 100 TRAN V(out) YMAX` asks for, the first with every value as it is written. What it would
+/// compare, `YMAX` and the like, is not read: `.meas` lines and limits do that here. An error when it has no count.
+pub fn mc_runs(text: &str) -> Result<Option<usize>, Fault> {
+    for (i, l) in text.lines().enumerate().skip(1) {
+        let mut w = l.split_whitespace();
+        if !w.next().is_some_and(|k| k.eq_ignore_ascii_case(".mc")) {
+            continue;
+        }
+        let n = w.next().and_then(parse_number).filter(|n| *n >= 1. && *n == n.trunc());
+        return match n {
+            Some(n) if n <= MOST_RUNS as f64 => Ok(Some(n as usize)),
+            Some(n) => Err(Fault::new(i + 1, ".mc", format!(".MC asks for {n} runs; Voltage works out up to {MOST_RUNS}"))),
+            None => Err(Fault::new(i + 1, ".mc", ".MC needs how many runs, such as .MC 100 TRAN V(out) YMAX")),
+        };
+    }
+    Ok(None)
 }
 
 /// How many random values (`mc()`, `gauss()` and the others) reading the netlist draws.
@@ -528,10 +554,11 @@ mod tests {
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].line, 5);
         assert!(f[0].message.contains("fourth .step"), "{}", f[0].message);
-        let (_, f) = levels("t\n.step NPN 2N2222(VAF) 50 100 25\n");
-        assert!(f[0].message.contains("model parameter"), "{f:?}");
+        let (l, f) = levels("t\n.step NPN 2N2222(VAF) 50 100 25\n");
+        assert!(f.is_empty() && l[0].what == What::Param("2N2222(VAF)".into()) && l[0].values == [50., 75., 100.], "{l:?} {f:?}");
+        assert!(levels("t\n.step NPN 2N2222() 50 100 25\n").1[0].message.contains("was not understood"));
         assert!(!levels("t\n.step param a 1 10 0\n").1.is_empty());
-        assert!(!levels("t\n.step param a 1 1000 1\n").1.is_empty(), "more than 200 runs");
+        assert!(!levels("t\n.step param a 1 1000 1\n").1.is_empty(), "more than 500 runs");
         let (l, text, f) = read("t\nV1 a 0 1\n.STEP param a list 1 2\n.end\n");
         assert!(f.is_empty() && l.len() == 1);
         assert_eq!(text, "t\nV1 a 0 1\n* .STEP param a list 1 2\n.end\n");

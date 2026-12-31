@@ -585,7 +585,7 @@ pub fn handover(b: &Bench, folder: &std::path::Path, id: &UnitId) -> Result<quar
             }
         }
     }
-    for (name, why) in b.power_from.map(|_| (crate::power::RAILS, "the power budget is not handed over yet")).into_iter().chain(b.power_lab.as_ref().map(|(n, _)| (n.as_str(), "the lab table of the power budget"))).chain(b.masks.iter().map(|m| (m.0.as_str(), "a mask of the limits"))) {
+    for (name, why) in b.power_from.map(|_| (crate::power::RAILS, "the power budget is not handed over yet")).into_iter().chain(b.power_lab.as_ref().map(|(n, _)| (n.as_str(), "the lab table of the power budget"))).chain(b.masks.iter().map(|m| (m.0.as_str(), "a mask of the limits"))).chain((!b.math_text.is_empty()).then_some((crate::bench::math::MATH, "the channels of math"))) {
         skipped.push(Skipped { path: name.into(), sha256: Some(sums(name)?.0), why: why.into() });
     }
     for o in &b.others {

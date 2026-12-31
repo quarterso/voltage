@@ -182,7 +182,14 @@ pub fn watch(app: &'static str, app_id: &'static str, port: Option<String>, spee
     });
 }
 
-const SPEEDS: &[u32] = &[9600, 19_200, 38_400, 57_600, 115_200, 230_400, 460_800, 921_600, 1_000_000, 2_000_000];
+/// Watches a board right after an upload. The board starts anew then, and one with USB of its own goes off the bus and comes
+/// back, some with another product number. So a port that is not there yet, or does not open yet, is waited for, and no error.
+/// Without a port, and with no board there, it waits for the one that shows up.
+pub fn watch_upload(app: &'static str, app_id: &'static str, port: Option<String>, speed: u32, mark: Option<String>, cx: &mut App) {
+    open_then(app, app_id, cx, move |s, cx| s.follow(port, speed, mark, cx));
+}
+
+const SPEEDS: &[u32] = &[9600, 19_200, 38_400, 57_600, 74_880, 115_200, 230_400, 460_800, 921_600, 1_000_000, 2_000_000];
 /// Seconds that are shown. The last one is all of it.
 const SPANS: &[(f64, &str)] = &[(5., "5 s"), (30., "30 s"), (300., "5 min"), (f64::INFINITY, "All")];
 
@@ -202,25 +209,45 @@ struct Board {
     usb: Option<Usb>,
     /// It was the only port of its device. A device with several ports has one identity for all of them.
     alone: bool,
+    /// New firmware was just written, and it may show itself as another product: the name of the port is enough, and else the
+    /// serial number.
+    loose: bool,
 }
 
 impl Board {
     fn at(name: &str, all: &[(String, Option<Usb>)]) -> Option<Board> {
         let usb = all.iter().find(|p| p.0 == name)?.1.clone();
         let alone = all.iter().filter(|p| p.1 == usb).count() == 1;
-        Some(Board { name: name.into(), usb, alone })
+        Some(Board { name: name.into(), usb, alone, loose: false })
+    }
+
+    /// The board that an upload was just for. `known` is what the window knew of it before.
+    fn uploaded(name: String, known: Option<Board>) -> Board {
+        let known = known.filter(|k| k.name == name);
+        Board { name, alone: known.as_ref().is_some_and(|k| k.alone), usb: known.and_then(|k| k.usb), loose: true }
+    }
+
+    /// The first board that shows up, when none is there. It has no name yet.
+    fn any() -> Board {
+        Board { name: String::new(), usb: None, alone: false, loose: true }
     }
 
     /// The port this board is on now. Under its old name the device has to be the same one. Another name is taken only
     /// when a serial number says that it is this board.
     fn find(&self, all: &[(String, Option<Usb>)]) -> Option<String> {
-        if all.iter().any(|p| p.0 == self.name && p.1 == self.usb) {
+        if self.name.is_empty() {
+            let mut boards = all.iter().filter(|p| p.1.is_some());
+            return match (boards.next(), boards.next()) {
+                (Some(p), None) => Some(p.0.clone()),
+                _ => None,
+            };
+        }
+        if all.iter().any(|p| p.0 == self.name && (self.loose || p.1 == self.usb)) {
             return Some(self.name.clone());
         }
-        if !self.alone || self.usb.as_ref().is_none_or(|u| u.serial.is_none()) {
-            return None;
-        }
-        let mut same = all.iter().filter(|p| p.1 == self.usb);
+        let serial = self.usb.as_ref().filter(|_| self.alone)?.serial.as_ref()?;
+        let is = |u: &Option<Usb>| if self.loose { u.as_ref().is_some_and(|u| u.serial.as_ref() == Some(serial)) } else { *u == self.usb };
+        let mut same = all.iter().filter(|p| is(&p.1));
         match (same.next(), same.next()) {
             (Some(p), None) => Some(p.0.clone()),
             _ => None,
@@ -236,13 +263,22 @@ fn listed() -> Vec<(String, Option<Usb>)> {
     }).collect()
 }
 
-/// How often a board that fell off is looked for.
-const LOOK_AGAIN: Duration = Duration::from_millis(500);
+/// How often a board that fell off is looked for. What it prints before its port is open again is lost, so not seldom.
+const LOOK_AGAIN: Duration = Duration::from_millis(200);
+/// A port that says nothing for so long is looked for in the list: some drivers go on without an error when the board is
+/// pulled out.
+const QUIET: Duration = Duration::from_secs(2);
+/// How long after an upload a board may still go off the bus and come back as another product.
+const RESTARTS: Duration = Duration::from_secs(10);
+/// How long a board may take nothing of what is sent, until the rest is given up.
+const TAKES: Duration = Duration::from_secs(3);
 
 enum News {
     /// The port is open, and this is the device on it.
     Opened(Option<Board>),
     Bytes(f64, Vec<u8>),
+    /// Something for the person, while the port stays open.
+    Said(String),
     Gone(String),
 }
 
@@ -308,6 +344,12 @@ pub struct Line {
     picking: bool,
     /// The board that fell off and is looked for.
     waiting: Option<Board>,
+    /// Why its port did not open when it was there again.
+    trouble: Option<String>,
+    /// The board that was let go for an upload.
+    last: Option<Board>,
+    /// When the last upload to the board on the port ended.
+    fresh: Option<Instant>,
     /// Counts the waits, so that the look of an older one ends.
     waits: u64,
 }
@@ -339,6 +381,29 @@ fn ports() -> Vec<(String, String)> {
     v.into_iter().map(|p| (p.0, p.1)).collect()
 }
 
+/// Writes a little of what waits to be sent. A board that does not read makes this end early and is no error: the rest waits.
+/// True: some of it went out.
+fn write_some(p: &mut impl Write, out: &mut Vec<u8>) -> std::io::Result<bool> {
+    let mut some = false;
+    // Small parts, since a port that has room for a little can hold the thread until it has taken all of a large one. And not
+    // too many at once, so that what the board says is read in between.
+    for _ in 0..16 {
+        if out.is_empty() {
+            break;
+        }
+        match p.write(&out[..out.len().min(64)]) {
+            Ok(0) => break,
+            Ok(n) => {
+                out.drain(..n);
+                some = true;
+            }
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock) => break,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(some)
+}
+
 fn run(name: &str, speed: u32, began: Instant, stop: &AtomicBool, wishes: &mpsc::Receiver<Wish>, tell: &futures_channel::mpsc::UnboundedSender<News>) -> Result<(), String> {
     // After a change of the speed, the one before may hold the port for a moment.
     let until = Instant::now() + Duration::from_millis(600);
@@ -360,12 +425,21 @@ fn run(name: &str, speed: u32, began: Instant, stop: &AtomicBool, wishes: &mpsc:
     // Both lines up: boards with USB of their own need it, and those that restart over them stay awake.
     let _ = p.write_data_terminal_ready(true);
     let _ = p.write_request_to_send(true);
-    let _ = tell.unbounded_send(News::Opened(Board::at(name, &listed())));
+    let board = Board::at(name, &listed());
+    // A port that no list has, such as the one of an emulator, cannot be missed in it.
+    let is_listed = board.is_some();
+    let _ = tell.unbounded_send(News::Opened(board));
     let mut b = vec![0u8; 16_384];
+    let (mut out, mut took, mut heard) = (Vec::<u8>::new(), Instant::now(), Instant::now());
     while !stop.load(Ordering::Relaxed) {
         while let Ok(w) = wishes.try_recv() {
             match w {
-                Wish::Bytes(b) => p.write_all(&b).and_then(|()| p.flush()).map_err(|e| format!("{name} took nothing: {e}"))?,
+                Wish::Bytes(b) => {
+                    if out.is_empty() {
+                        took = Instant::now();
+                    }
+                    out.extend(b);
+                }
                 Wish::Reset => {
                     let _ = p.write_data_terminal_ready(false);
                     std::thread::sleep(Duration::from_millis(100));
@@ -373,14 +447,31 @@ fn run(name: &str, speed: u32, began: Instant, stop: &AtomicBool, wishes: &mpsc:
                 }
             }
         }
+        // A firmware that is busy, or never reads its line, takes nothing. That ends the sending and not the listening.
+        if !out.is_empty() {
+            if write_some(&mut p, &mut out).map_err(|e| format!("{name} is gone: {e}"))? {
+                took = Instant::now();
+            } else if took.elapsed() > TAKES {
+                let _ = tell.unbounded_send(News::Said(format!("The board took nothing for {} seconds, so the last {} bytes were not sent. It may not read this line", TAKES.as_secs(), out.len())));
+                out.clear();
+            }
+        }
         match p.read(&mut b) {
             Ok(0) => return Err(format!("{name} is gone")),
             Ok(n) => {
+                heard = Instant::now();
                 if tell.unbounded_send(News::Bytes(began.elapsed().as_secs_f64(), b[..n].to_vec())).is_err() {
                     return Ok(());
                 }
             }
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock) => {}
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock) => {
+                if is_listed && heard.elapsed() > QUIET {
+                    heard = Instant::now();
+                    if serialport::available_ports().is_ok_and(|all| all.iter().all(|p| p.port_name != name)) {
+                        return Err(format!("{name} is gone. Was it pulled out?"));
+                    }
+                }
+            }
             Err(_) => return Err(format!("{name} is gone. Was it pulled out?")),
         }
     }
@@ -429,7 +520,7 @@ impl Line {
         })
         .detach();
         let build = cx.try_global::<Pending>().is_some().then(|| cx.remove_global::<Pending>().0).flatten();
-        let mut s = Line { _app: app, focus, theme, ports: vec![], speed: 115_200, open: None, record: Record::default(), chart, off: HashSet::new(), span: 1, write, end: 0, still: false, scroll: UniformListScrollHandle::new(), bar: BarState::new(cx), said: None, drawn: Instant::now(), began: None, build, names: Default::default(), fault: None, looked: None, seen: Seen::default(), fault_due: false, since: 0, picking: false, waiting: None, waits: 0 };
+        let mut s = Line { _app: app, focus, theme, ports: vec![], speed: 115_200, open: None, record: Record::default(), chart, off: HashSet::new(), span: 1, write, end: 0, still: false, scroll: UniformListScrollHandle::new(), bar: BarState::new(cx), said: None, drawn: Instant::now(), began: None, build, names: Default::default(), fault: None, looked: None, seen: Seen::default(), fault_due: false, since: 0, picking: false, waiting: None, trouble: None, last: None, fresh: None, waits: 0 };
         s.look(cx);
         s
     }
@@ -489,6 +580,7 @@ impl Line {
                         match n {
                             News::Opened(board) => s.opened(board),
                             News::Bytes(t, b) => s.record.take(t, &b),
+                            News::Said(words) => s.said = Some(words),
                             News::Gone(why) => s.lost(why, cx),
                         }
                     }
@@ -527,9 +619,41 @@ impl Line {
         cx.notify();
     }
 
+    /// What `watch_upload` does in the window.
+    fn follow(&mut self, port: Option<String>, speed: u32, mark: Option<String>, cx: &mut Context<Self>) {
+        self.speed = speed;
+        let t = self.began.map_or(0., |b| b.elapsed().as_secs_f64());
+        if let Some(m) = &mark {
+            self.record.mark(t, m);
+        }
+        (self.said, self.trouble) = (None, None);
+        let known = self.last.take();
+        self.fresh = Some(Instant::now());
+        match port {
+            Some(p) => {
+                let board = Board::uploaded(p, known);
+                self.connect(board.name.clone(), Some(board), cx);
+            }
+            None if usb_ports().is_empty() => {
+                self.open = None;
+                self.picking = false;
+                self.wait_for(Board::any(), cx);
+            }
+            None => {
+                self.said = Some("Several boards are plugged in and the upload did not say which it used. Pick its port".into());
+                self.look(cx);
+                cx.notify();
+            }
+        }
+    }
+
     fn opened(&mut self, board: Option<Board>) {
         let Some(o) = &mut self.open else { return };
-        if o.again {
+        self.trouble = None;
+        if o.again && o.board.as_ref().is_some_and(|b| b.loose) {
+            // What it is after the upload is only known now.
+            (o.again, o.board, self.said) = (false, board, None);
+        } else if o.again {
             // The board keeps what was known of it when it was first opened.
             o.again = false;
             self.said = Some(format!("Connected to {} again", o.name));
@@ -541,10 +665,14 @@ impl Line {
     /// The port ended by itself. A board that had been open is waited for.
     fn lost(&mut self, why: String, cx: &mut Context<Self>) {
         self.record.ended();
-        let board = self.open.take().and_then(|mut o| o.board.take());
+        let (board, again) = self.open.take().map_or((None, false), |mut o| (o.board.take(), o.again));
         match board {
-            Some(b) if !why.is_empty() => {
+            Some(mut b) if !why.is_empty() => {
+                // The port can open once more before the board restarts, still as the product that its bootloader is.
+                b.loose |= self.fresh.is_some_and(|f| f.elapsed() < RESTARTS);
                 self.said = None;
+                // It was there and did not open: the person has to know why, when another program holds it.
+                self.trouble = again.then_some(why);
                 self.wait_for(b, cx);
             }
             _ => self.said = (!why.is_empty()).then_some(why),
@@ -587,7 +715,14 @@ impl Line {
 
     /// The one line over the window: what was last said, else that a board is waited for.
     fn told(&self) -> Option<String> {
-        self.said.clone().or_else(|| self.awaited().map(|b| format!("{} is gone. Waiting for it to come back", b.name)))
+        self.said.clone().or_else(|| {
+            self.awaited().map(|b| match &self.trouble {
+                Some(why) => format!("{}. It is tried again until it opens", why.trim_end_matches('.')),
+                None if b.name.is_empty() => "Waiting for the board to show up".into(),
+                None if b.loose => format!("Waiting for {} after the upload", b.name),
+                None => format!("{} is gone. Waiting for it to come back", b.name),
+            })
+        })
     }
 
     /// What `let_go` does in the window. `now` is the ports that are there.
@@ -597,7 +732,9 @@ impl Line {
             (None, Some(o)) => Some(o.name.clone()),
             (None, None) => return None,
         };
+        let board = self.awaited().or_else(|| self.open.as_ref().and_then(|o| o.board.as_ref())).cloned();
         self.close(cx);
+        self.last = board;
         self.said = Some(name.as_ref().map_or_else(|| "Stopped waiting for the board, for the upload".into(), |n| format!("Let go of {n} for the upload")));
         name.map(|n| (n, self.speed))
     }
@@ -605,7 +742,7 @@ impl Line {
     /// Disconnect: the port is let go, and no board is waited for.
     fn close(&mut self, cx: &mut Context<Self>) {
         self.open = None;
-        self.waiting = None;
+        (self.waiting, self.trouble, self.last, self.fresh) = (None, None, None, None);
         self.record.ended();
         self.draw(cx);
         cx.notify();
@@ -648,7 +785,7 @@ impl Line {
 
     /// A board picked from the list. Lines that are there stay.
     fn pick(&mut self, name: String, cx: &mut Context<Self>) {
-        self.said = None;
+        (self.said, self.trouble, self.fresh) = (None, None, None);
         if self.record.lines.is_empty() {
             self.record = Record::default();
             self.began = None;
@@ -677,7 +814,11 @@ impl Line {
     }
 
     fn send(&mut self, cx: &mut Context<Self>) {
-        let Some(o) = self.open.as_ref().filter(|o| !o.again) else { return };
+        let Some(o) = self.open.as_ref().filter(|o| !o.again) else {
+            // The text stays in its field.
+            self.said = Some("Nothing was sent: no board is connected".into());
+            return cx.notify();
+        };
         let text = self.write.read(cx).text().to_string();
         let _ = o.to.send(Wish::Bytes(format!("{text}{}", ENDS[self.end].1).into_bytes()));
         self.record.sent(o.began.elapsed().as_secs_f64(), &text);
@@ -1151,6 +1292,81 @@ mod window_tests {
         let two = there(&[("a", usb(Some("1"))), ("b", usb(Some("1")))]);
         let first = Board::at("a", &two).unwrap();
         assert_eq!(first.find(&two[1..]), None, "the other port of the same device");
+    }
+
+    /// After an upload a board can be another product, or have another name. The serial number says that it is the same one.
+    #[test]
+    fn a_board_with_new_firmware_is_found_under_its_port_or_its_serial_number() {
+        let new = |serial: &str| Some(Usb { vid: 0x303a, pid: 0x4001, serial: Some(serial.into()) });
+        let known = Board::at("a", &there(&[("a", usb(Some("1")))]));
+        let b = Board::uploaded("a".into(), known);
+        assert_eq!(b.find(&there(&[("a", new("1"))])).as_deref(), Some("a"));
+        assert_eq!(b.find(&there(&[("b", new("1"))])).as_deref(), Some("b"));
+        assert_eq!(b.find(&there(&[("b", new("2"))])), None, "another board");
+        assert_eq!(Board::uploaded("a".into(), None).find(&there(&[("b", new("1"))])), None, "nothing is known but the name");
+        // No board was there: the first one that comes, and not one that was built into the computer.
+        assert_eq!(Board::any().find(&there(&[("ttyS0", None)])), None);
+        assert_eq!(Board::any().find(&there(&[("ttyS0", None), ("a", new("1"))])).as_deref(), Some("a"));
+        assert_eq!(Board::any().find(&there(&[("a", new("1")), ("b", new("2"))])), None, "which one is not known");
+    }
+
+    /// The port is not there right after the upload. That is waited for, and what it is is learnt when it opens.
+    #[gpui::test]
+    fn the_board_of_an_upload_is_waited_for(cx: &mut gpui::TestAppContext) {
+        let (line, cx) = window(cx);
+        line.update(cx, |s, cx| {
+            s.follow(Some("no-such-port".into()), 9600, Some("new firmware".into()), cx);
+            assert_eq!(s.told().as_deref(), Some("Waiting for no-such-port after the upload"));
+            s.lost("no-such-port is not there, or another program holds it".into(), cx);
+            assert_eq!(s.told().as_deref(), Some("no-such-port is not there, or another program holds it. It is tried again until it opens"));
+            s.come_back(s.waits, &there(&[("no-such-port", usb(Some("1")))]), cx);
+            assert!(s.open.as_ref().is_some_and(|o| o.again));
+            s.opened(Board::at("no-such-port", &there(&[("no-such-port", usb(Some("1")))])));
+            assert!(s.told().is_none() && s.awaited().is_none());
+            assert!(s.open.as_ref().and_then(|o| o.board.as_ref()).is_some_and(|b| !b.loose && b.usb == usb(Some("1"))));
+            assert_eq!((s.speed, texts(s)), (9600, vec!["new firmware".to_string()]));
+            // It had opened as the bootloader, and comes back as the product of the new program.
+            let app = Some(Usb { vid: 0x303a, pid: 0x4001, serial: Some("1".into()) });
+            s.lost("no-such-port is gone".into(), cx);
+            s.come_back(s.waits, &there(&[("no-such-port", app.clone())]), cx);
+            assert!(s.open.as_ref().is_some_and(|o| o.again), "soon after the upload another product is taken");
+            s.opened(Board::at("no-such-port", &there(&[("no-such-port", app)])));
+            s.fresh = Instant::now().checked_sub(RESTARTS);
+            s.lost("no-such-port is gone".into(), cx);
+            s.come_back(s.waits, &there(&[("no-such-port", usb(Some("1")))]), cx);
+            assert!(s.open.is_none(), "later it is another board");
+            s.open = None;
+        });
+    }
+
+    /// A line that takes so many bytes and then no more, as a firmware does that never reads.
+    struct Narrow(usize, Vec<u8>);
+
+    impl Write for Narrow {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            let n = b.len().min(self.0 - self.1.len());
+            if n == 0 {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            self.1.extend(&b[..n]);
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_board_that_does_not_read_keeps_the_rest_waiting_and_is_no_error() {
+        let mut out: Vec<u8> = (0..200).collect();
+        let mut p = Narrow(150, vec![]);
+        assert!(write_some(&mut p, &mut out).unwrap());
+        assert_eq!((p.1.len(), out.len(), out[0]), (150, 50, 150));
+        assert!(!write_some(&mut p, &mut out).unwrap(), "nothing more goes out");
+        p.0 = 1000;
+        assert!(write_some(&mut p, &mut out).unwrap() && out.is_empty());
+        assert_eq!(p.1, (0..200).collect::<Vec<u8>>());
     }
 
     /// A board that falls off is waited for, with the log and the speed kept, and comes back by itself.

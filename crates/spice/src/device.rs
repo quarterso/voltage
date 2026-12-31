@@ -41,6 +41,8 @@ model!(Diode {
     is = 1e-14, rs = 0.0, n = 1.0, tt = 0.0, cjo = 0.0, vj = 1.0, m = 0.5, eg = 1.11, xti = 3.0,
     kf = 0.0, af = 1.0, fc = 0.5, bv = UNSET, ibv = 1e-3, nbv = UNSET, isr = 0.0, nr = 2.0, ikf = UNSET,
     tnom = 27.0,
+    // PSpice's second breakdown, and how the series resistance, the breakdown and the knee go with the temperature.
+    ibvl = 0.0, nbvl = 1.0, trs1 = 0.0, trs2 = 0.0, tbv1 = 0.0, tbv2 = 0.0, tikf = 0.0,
     // The LTspice straight-line diode. Giving any of these selects it.
     ron = UNSET, roff = UNSET, vfwd = UNSET, vrev = UNSET, rrev = UNSET,
 });
@@ -49,9 +51,11 @@ model!(Bjt {
     is = 1e-16, bf = 100.0, nf = 1.0, vaf = UNSET, ikf = UNSET, ise = 0.0, ne = 1.5,
     br = 1.0, nr = 1.0, var = UNSET, ikr = UNSET, isc = 0.0, nc = 2.0,
     rb = 0.0, irb = UNSET, rbm = UNSET, re = 0.0, rc = 0.0,
-    cje = 0.0, vje = 0.75, mje = 0.33, tf = 0.0, xtf = 0.0, vtf = UNSET, itf = 0.0, ptf = 0.0,
+    cje = 0.0, vje = 0.75, mje = 0.33, tf = 0.0, xtf = 0.0, vtf = UNSET, itf = 0.0,
     cjc = 0.0, vjc = 0.75, mjc = 0.33, xcjc = 1.0, tr = 0.0, cjs = 0.0, vjs = 0.75, mjs = 0.0,
     xtb = 0.0, eg = 1.11, xti = 3.0, kf = 0.0, af = 1.0, fc = 0.5, tnom = 27.0,
+    // How steeply the gain falls at high current, and the resistances over the temperature.
+    nk = 0.5, trb1 = 0.0, trb2 = 0.0, trm1 = 0.0, trm2 = 0.0, trc1 = 0.0, trc2 = 0.0, tre1 = 0.0, tre2 = 0.0,
 });
 
 model!(Mos {
@@ -65,14 +69,55 @@ model!(Vdmos {
     vto = 0.0, kp = 1.0, lambda = 0.0, rd = 0.0, rs = 0.0, rg = 0.0, rds = UNSET, rb = 0.0, mtriode = 1.0,
     ksubthres = 0.1, cgdmax = 0.0, cgdmin = 0.0, a = 1.0, cgs = 0.0, cjo = 0.0, vj = 0.8, m = 0.5, fc = 0.5,
     is = 1e-14, n = 1.0, tt = 0.0, bv = UNSET, ibv = 1e-10, nbv = UNSET, eg = 1.11, xti = 3.0, tnom = 27.0,
+    vtotc = 0.0, bex = -1.5,
 });
 
 model!(Jfet {
     vto = -2.0, beta = 1e-4, lambda = 0.0, rd = 0.0, rs = 0.0, cgs = 0.0, cgd = 0.0, pb = 1.0, m = 0.5,
     is = 1e-14, n = 1.0, b = 1.0, kf = 0.0, af = 1.0, fc = 0.5, tnom = 27.0,
+    isr = 0.0, nr = 2.0, xti = 0.0, vtotc = 0.0, betatce = 0.0,
 });
 
-model!(Switch { ron = 1.0, roff = 1e12, vt = 0.0, vh = 0.0, it = 0.0, ih = 0.0 });
+model!(Switch {
+    ron = 1.0, roff = 1e12, vt = 0.0, vh = 0.0, it = 0.0, ih = 0.0,
+    // PSpice's: closed at the first and open at the second, and the resistance slides between them.
+    von = UNSET, voff = UNSET, ion = UNSET, ioff = UNSET,
+});
+
+/// The other names that programs have for a parameter: PSpice writes `VA` for the Early voltage, others `CJ0` with a zero.
+/// `part` is the letter that the part begins with.
+pub(crate) fn plain_key(part: char, key: &str) -> &str {
+    match (part, key) {
+        ('d' | 'm', "cj0") => "cjo",
+        ('d', "ik") => "ikf",
+        ('d' | 'j', "vjo") => if part == 'd' { "vj" } else { "pb" },
+        ('q', "va") => "vaf",
+        ('q', "vb") => "var",
+        ('q', "ik") => "ikf",
+        ('q', "pe") => "vje",
+        ('q', "me") => "mje",
+        ('q', "pc") => "vjc",
+        ('q', "mc") => "mjc",
+        ('q', "ps") => "vjs",
+        ('q', "ms") => "mjs",
+        ('q', "ccs") => "cjs",
+        ('q', "nkf") => "nk",
+        ('m' | 'j', "vt0") => "vto",
+        ('m', "u0") => "uo",
+        (_, "t_measured") => "tnom",
+        (_, k) => k,
+    }
+}
+
+/// A parameter that is read by no equation here, and that changes nothing in this model: it is 0, or it belongs to an effect
+/// that the model leaves off.
+pub(crate) fn says_no_more(part: char, key: &str, p: &Params) -> bool {
+    let off = |k: &str| p.get(k).is_none_or(|v| *v == 0.0);
+    p.get(key) == Some(&0.0)
+        || part == 'q' && matches!(key, "vo" | "gamma" | "qco" | "cn" | "d" | "vg" | "quasimod" | "trco1") && off("rco")
+        || part == 'q' && key == "ns" && off("iss")
+        || part == 'j' && key == "vk" && off("alpha")
+}
 
 /// How a junction's built-in voltage and capacitance move with temperature. Returns both at `t`.
 fn junction_at(vj: f64, cj: f64, m: f64, tnom: f64, t: f64) -> (f64, f64) {
@@ -229,6 +274,13 @@ struct Breakdown {
     v: f64,
     i: f64,
     vt: f64,
+    /// The second, softer one of PSpice: its current at `v`, 0 for none, and its voltage scale.
+    low: (f64, f64),
+}
+
+/// How a value goes with the temperature: by degree, and by degree squared.
+fn over_temperature(v: f64, by: f64, squared: f64, degrees: f64) -> f64 {
+    v * (1.0 + by * degrees + squared * degrees * degrees)
 }
 
 impl Diode {
@@ -253,17 +305,20 @@ impl Diode {
         } else {
             let vtr = vt * self.nr;
             let isr = self.isr * area * ((ratio - 1.0) * self.eg / vtr + self.xti / self.nr * ratio.ln()).exp();
-            let breakdown = given(self.bv).map(|bv| {
-                let v = bv.abs();
+            let degrees = kelvin - tnom;
+            // A breakdown at 0 V is none: some makers write BV=0 for a diode that never breaks down.
+            let breakdown = given(self.bv).filter(|bv| *bv != 0.0).map(|bv| {
+                let v = over_temperature(bv.abs(), self.tbv1, self.tbv2, degrees).max(1e-3);
                 // With IBV below the plain leakage at BV there is nothing to fit, and SPICE starts the breakdown
                 // at BV from the saturation current.
                 let ibv = self.ibv.abs() * area;
-                Breakdown { v, i: if ibv < is * v / vt { is } else { ibv }, vt: vt * given(self.nbv).unwrap_or(self.n) }
+                Breakdown { v, i: if ibv < is * v / vt { is } else { ibv }, vt: vt * given(self.nbv).unwrap_or(self.n), low: (self.ibvl.abs() * area, vt * self.nbvl.max(1e-3)) }
             });
-            DiodeLaw::Shockley { is, isr, vtr, ikf: given(self.ikf).unwrap_or(0.0) * area, breakdown }
+            DiodeLaw::Shockley { is, isr, vtr, ikf: (given(self.ikf).unwrap_or(0.0) * area * (1.0 + self.tikf * degrees)).max(0.0), breakdown }
         };
         let vcrit = if straight { f64::INFINITY } else { critical(is, vte) };
-        let gs = if self.rs > 0.0 { area / self.rs } else { 0.0 };
+        let rs = over_temperature(self.rs, self.trs1, self.trs2, kelvin - tnom);
+        let gs = if rs > 0.0 { area / rs } else { 0.0 };
         DiodeAt { vte, vcrit, gs, kf: self.kf, af: self.af, law, junction, tt: self.tt }
     }
 }
@@ -312,6 +367,9 @@ impl DiodeAt {
                 }
                 if let Some(b) = breakdown {
                     i = i - ((-x - b.v) / b.vt).exp() * b.i;
+                    if b.low.0 > 0.0 {
+                        i = i - ((-x - b.v) / b.low.1).exp() * b.low.0;
+                    }
                 }
                 (i.v, i.d[0])
             }
@@ -356,6 +414,7 @@ pub(crate) struct BjtAt {
     inv_var: f64,
     inv_ikf: f64,
     inv_ikr: f64,
+    nk: f64,
     rb: f64,
     rbm: f64,
     irb: f64,
@@ -392,12 +451,16 @@ impl Bjt {
         let inv = |v: f64| given(v).filter(|v| *v != 0.0).map_or(0.0, |v| 1.0 / v);
         let is = self.is * area * grow.exp();
         let jc = Junction::at(self.cjc * area, self.vjc, self.mjc, self.fc, tnom, kelvin);
-        let rbm = given(self.rbm).unwrap_or(self.rb);
+        let degrees = kelvin - tnom;
+        let rb = over_temperature(self.rb, self.trb1, self.trb2, degrees).max(0.0);
+        let rbm = given(self.rbm).map_or(rb, |r| over_temperature(r, self.trm1, self.trm2, degrees).max(0.0));
+        let rc = over_temperature(self.rc, self.trc1, self.trc2, degrees);
+        let re = over_temperature(self.re, self.tre1, self.tre2, degrees);
         BjtAt {
             vt,
             vcrit: critical(is, vt),
-            grc: if self.rc > 0.0 { area / self.rc } else { 0.0 },
-            gre: if self.re > 0.0 { area / self.re } else { 0.0 },
+            grc: if rc > 0.0 { area / rc } else { 0.0 },
+            gre: if re > 0.0 { area / re } else { 0.0 },
             bf: self.bf * beta,
             kf: self.kf,
             af: self.af,
@@ -413,7 +476,8 @@ impl Bjt {
             inv_var: inv(self.var),
             inv_ikf: inv(self.ikf) / area,
             inv_ikr: inv(self.ikr) / area,
-            rb: self.rb / area,
+            nk: self.nk,
+            rb: rb / area,
             rbm: rbm / area,
             irb: given(self.irb).unwrap_or(0.0) * area,
             je: Junction::at(self.cje * area, self.vje, self.mje, self.fc, tnom, kelvin),
@@ -446,7 +510,10 @@ impl BjtAt {
         let qb = if q2.v == 0.0 && self.inv_ikf == 0.0 && self.inv_ikr == 0.0 {
             q1
         } else {
-            q1 * ((q2 * 4.0 + 1.0).sqrt() + 1.0) * 0.5
+            let under = q2 * 4.0 + 1.0;
+            // NK is one half in every SPICE unless the maker says otherwise.
+            let root = if self.nk == 0.5 || under.v <= 0.0 { under.sqrt() } else { under.map(under.v.powf(self.nk), self.nk * under.v.powf(self.nk - 1.0)) };
+            q1 * (root + 1.0) * 0.5
         };
         let ic = (ifwd - irev) / qb - irev / self.br - ilc;
         let ib = ifwd / self.bf + ile + irev / self.br + ilc;
@@ -717,8 +784,9 @@ impl Vdmos {
                 overlap: [0.0; 3],
                 body_d: no_body.clone(),
                 body_s: no_body,
-                beta: self.kp * (kelvin / (self.tnom + ZERO_C)).powf(-1.5),
-                vbi: sign * self.vto,
+                beta: self.kp * (kelvin / (self.tnom + ZERO_C)).powf(self.bex),
+                // The threshold as it is written, with its drift: `VTOTC` volts by degree.
+                vbi: sign * (self.vto + self.vtotc * (kelvin - self.tnom - ZERO_C)),
                 gamma: 0.0,
                 lambda: self.lambda,
                 mtriode: self.mtriode,
@@ -771,34 +839,56 @@ pub(crate) struct JfetAt {
     lambda: f64,
     b: f64,
     bfac: f64,
+    isr: f64,
+    vtr: f64,
 }
 
 impl Jfet {
     pub fn at(&self, kelvin: f64, area: f64) -> JfetAt {
         let vt = thermal_voltage(kelvin) * self.n;
         let tnom = self.tnom + ZERO_C;
-        let is = self.is * area * ((kelvin / tnom - 1.0) * 1.11 / vt).exp();
+        let ratio = kelvin / tnom;
+        let is = self.is * area * ((ratio - 1.0) * 1.11 / vt + self.xti / self.n * ratio.ln()).exp();
+        let vtr = thermal_voltage(kelvin) * self.nr;
+        let vto = self.vto + self.vtotc * (kelvin - tnom);
         let junction = |c: f64| Junction::at(c * area, self.pb, self.m, self.fc, tnom, kelvin);
         JfetAt {
             vt,
             vcrit: critical(is, vt),
             is,
-            vto: self.vto,
+            vto,
             grd: if self.rd > 0.0 { area / self.rd } else { 0.0 },
             grs: if self.rs > 0.0 { area / self.rs } else { 0.0 },
             kf: self.kf,
             af: self.af,
             gs: junction(self.cgs),
             gd: junction(self.cgd),
-            beta: self.beta * area,
+            beta: self.beta * area * 1.01f64.powf(self.betatce * (kelvin - tnom)),
             lambda: self.lambda,
             b: self.b,
-            bfac: (1.0 - self.b) / (self.pb - self.vto).max(1e-6),
+            bfac: (1.0 - self.b) / (self.pb - vto).max(1e-6),
+            isr: self.isr * area * ((ratio - 1.0) * 1.11 / vtr + self.xti / self.nr * ratio.ln()).exp(),
+            vtr,
         }
     }
 }
 
 impl JfetAt {
+    /// Current and conductance of one gate junction: the ideal one, and PSpice's recombination when `ISR` is given.
+    pub fn gate(&self, u: f64, junction: &Junction) -> (f64, f64) {
+        let e = crate::expr::safe_exp(u / self.vt);
+        let (mut i, mut g) = (self.is * (e.0 - 1.0), self.is / self.vt * e.1);
+        if self.isr > 0.0 {
+            let e = crate::expr::safe_exp(u / self.vtr);
+            let y = 1.0 - u / junction.vj;
+            let width = (y * y + 0.005).powf(junction.m / 2.0);
+            let slope = junction.m / 2.0 * width / (y * y + 0.005) * -2.0 * y / junction.vj;
+            i += self.isr * (e.0 - 1.0) * width;
+            g += self.isr * (e.1 / self.vtr * width + (e.0 - 1.0) * slope);
+        }
+        (i, g)
+    }
+
     /// Drain current for `vds >= 0`, slopes along (vgs, vds).
     pub fn channel(&self, vgs: f64, vds: f64) -> Dual<2> {
         let (gs, ds) = (Dual::<2>::var(vgs, 0), Dual::<2>::var(vds, 1));

@@ -103,12 +103,15 @@ fn a_value_of_a_part_that_changes_the_answer_is_not_left_out() {
     assert!(said(&g("foo=2")).contains("foo"));
 }
 
-/// On at 3 V, off at 2 V, and 1 V at its control: open. It was closed, since Von and Voff were not used and Vt was 0.
+/// On at 3 V, off at 2 V, and 1 V at its control: open. It was closed, since Von and Voff were not used and Vt was 0. Both ways
+/// of writing in one model are refused.
 #[test]
 fn a_switch_model_that_is_not_worked_out_is_refused() {
     let c = |model: &str| format!("V1 i 0 5\nR1 i o 1k\nV2 c 0 1\nS1 o 0 c 0 MS\n.model MS {model}\n.op");
-    let f = refused(&c("VSWITCH(Ron=1 Roff=1Meg Von=3 Voff=2)"));
+    let f = refused(&c("VSWITCH(Ron=1 Roff=1Meg Von=3 Voff=2 Vt=2.5)"));
     assert!(f.contains("Not checked") && f.contains("von"), "{f}");
+    let p = plot(&c("VSWITCH(Ron=1 Roff=1Meg Von=3 Voff=2)"));
+    assert!((first(&p, "V(o)") - 5. * 1e6 / (1e6 + 1e3)).abs() < 1e-3, "{}", first(&p, "V(o)"));
     // One by a current has no Vt.
     assert!(refused(&c("CSW(It=1m)")).contains("type csw"));
     assert!(refused(&c("D(Is=1n)")).contains("type d"));

@@ -139,3 +139,44 @@ pub fn put_rc_step(place: &Path) -> Result<PathBuf, String> {
     }
     Ok(file)
 }
+
+/// Made up: a 12 V rail that is switched on into a load with an inrush, voltage and current. `voltage-math.txt` makes the
+/// power of the two, and its energy is noted.
+pub fn switch_on() -> String {
+    let mut dice = 0x2545_f491_u32;
+    let mut written = |v: f64, step: f64| {
+        dice ^= dice << 13;
+        dice ^= dice >> 17;
+        dice ^= dice << 5;
+        (v / step + f64::from(dice) / f64::from(u32::MAX) / 3. - 1. / 6.).round() * step
+    };
+    let mut s = String::from("Made up by Quarter as an example. No scope measured this.\nTime (s),CH1 (V),CH2 (A)\n");
+    for k in 0..2000 {
+        let t = f64::from(k) * 5e-6 - 1e-3;
+        let up = |tau: f64| if t > 0. { 1. - (-t / tau).exp() } else { 0. };
+        let inrush = if t > 0. { 1.2 * (-t / 6e-4).exp() * up(5e-5) } else { 0. };
+        _ = writeln!(s, "{t:.6},{:.2},{:.3}", written(12. * up(1.5e-4), 0.08), written(0.3 * up(1e-4) + inrush, 0.012));
+    }
+    s
+}
+
+pub const SWITCH_ON: &str = "switch-on-power";
+
+/// Writes the capture, its math and its limits into a folder of its own in `place`. A file that is there already is left.
+pub fn put_switch_on(place: &Path) -> Result<PathBuf, String> {
+    let folder = place.join(SWITCH_ON);
+    let failed = |e: std::io::Error| format!("The example could not be written into {}: {e}", folder.display());
+    std::fs::create_dir_all(&folder).map_err(failed)?;
+    let files = [
+        ("switch-on.csv", switch_on()),
+        (crate::bench::math::MATH, "# The power that the rail takes in.\nP = CH1 * CH2\n".to_string()),
+        (crate::bench::LIMITS, "# Made-up switch-on of a 12 V rail\nCH1 max <= 13 V\nP max <= 10 W\n".to_string()),
+    ];
+    for (name, text) in files {
+        let at = folder.join(name);
+        if !at.exists() {
+            std::fs::write(&at, text).map_err(failed)?;
+        }
+    }
+    Ok(folder)
+}

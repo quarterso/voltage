@@ -59,6 +59,19 @@ pub struct Meas {
     pub on: Option<&'static str>,
     pub kind: Kind,
     pub line: usize,
+    /// Numbers that are written as a parameter or a formula, such as `AT={T1}`: worked out with the parameters of each run.
+    late: Vec<(Place, String)>,
+}
+
+/// Which number of a `.meas` is worked out late.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    At,
+    From,
+    To,
+    /// `TD` of the condition, or of the TRIG, and of the TARG.
+    Td,
+    TargTd,
 }
 
 /// What one `.meas` gave.
@@ -126,8 +139,14 @@ fn words(line: &str) -> Vec<String> {
     joined.split_whitespace().map(|w| w.replace('\u{1}', " ").trim_matches(['\'', '"']).to_string()).collect()
 }
 
-fn number(s: &str) -> Result<f64, String> {
-    crate::units::parse_number(s).ok_or_else(|| format!("\"{s}\" is not a number"))
+/// A number, or a formula that is kept in `late` and stands as no number until the run is known.
+fn number(s: &str, place: Place, late: &mut Vec<(Place, String)>) -> Result<f64, String> {
+    if let Some(v) = crate::units::parse_number(s) {
+        return Ok(v);
+    }
+    Expr::parse(s).map_err(|_| format!("\"{s}\" is not a number"))?;
+    late.push((place, s.to_string()));
+    Ok(f64::NAN)
 }
 
 fn key<'a>(w: &'a str, k: &str) -> Option<&'a str> {
@@ -152,22 +171,28 @@ fn one(line: &str, n: usize) -> Result<Meas, String> {
     at += 1;
     let what = w.get(at).ok_or_else(|| format!("{name}: a .meas needs FIND, WHEN, TRIG, AVG, MAX, MIN, PP, RMS, INTEG or PARAM"))?.to_ascii_uppercase();
     let rest = &w[at + 1..];
+    let mut late = vec![];
+    // `PARAM='a-b'`, as PSpice and HSPICE write it.
+    if let Some(e) = key(&w[at], "param") {
+        let e = std::iter::once(e).chain(rest.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
+        return Ok(Meas { name, on, kind: Kind::Param(e.trim_matches(['{', '}', '\'']).to_string()), line: n, late });
+    }
     let kind = match what.as_str() {
         "FIND" => {
             let expr = rest.first().ok_or("FIND needs what it finds")?.clone();
             if let Some(x) = rest.get(1).and_then(|r| key(r, "at")) {
-                Kind::FindAt(expr, number(x)?)
+                Kind::FindAt(expr, number(x, Place::At, &mut late)?)
             } else if rest.get(1).is_some_and(|r| r.eq_ignore_ascii_case("when")) {
-                Kind::FindWhen(expr, cond(&rest[2..])?.0)
+                Kind::FindWhen(expr, cond(&rest[2..], Place::Td, &mut late)?.0)
             } else {
                 return Err(format!("{name}: FIND needs AT=, or WHEN and a condition"));
             }
         }
-        "WHEN" => Kind::When(cond(rest)?.0),
+        "WHEN" => Kind::When(cond(rest, Place::Td, &mut late)?.0),
         "TRIG" => {
-            let (trig, used) = cond(rest)?;
+            let (trig, used) = cond(rest, Place::Td, &mut late)?;
             let targ_at = rest[used..].iter().position(|r| r.eq_ignore_ascii_case("targ")).ok_or_else(|| format!("{name}: TRIG needs a TARG"))? + used;
-            Kind::Between(trig, cond(&rest[targ_at + 1..])?.0)
+            Kind::Between(trig, cond(&rest[targ_at + 1..], Place::TargTd, &mut late)?.0)
         }
         "AVG" | "MAX" | "MIN" | "PP" | "RMS" | "INTEG" | "INTEGRAL" => {
             let how = match what.as_str() {
@@ -182,9 +207,9 @@ fn one(line: &str, n: usize) -> Result<Meas, String> {
             let mut range = (None, None);
             for r in &rest[1..] {
                 if let Some(v) = key(r, "from") {
-                    range.0 = Some(number(v)?);
+                    range.0 = Some(number(v, Place::From, &mut late)?);
                 } else if let Some(v) = key(r, "to") {
-                    range.1 = Some(number(v)?);
+                    range.1 = Some(number(v, Place::To, &mut late)?);
                 } else {
                     return Err(format!("{name}: \"{r}\" is not read"));
                 }
@@ -194,12 +219,16 @@ fn one(line: &str, n: usize) -> Result<Meas, String> {
         "PARAM" => Kind::Param(rest.join(" ").trim_matches(['{', '}', '\'']).to_string()),
         other => return Err(format!("{name}: {other} is not a kind of .meas that Voltage knows. FIND, WHEN, TRIG and TARG, AVG, MAX, MIN, PP, RMS, INTEG and PARAM are")),
     };
-    Ok(Meas { name, on, kind, line: n })
+    Ok(Meas { name, on, kind, line: n, late })
 }
 
 /// A condition from its words: `V(out)=2.5 RISE=1 TD=1m`, or `V(out) VAL=2.5 RISE=1`. Gives how many words it took.
-fn cond(w: &[String]) -> Result<(Cond, usize), String> {
+fn cond(w: &[String], td: Place, late: &mut Vec<(Place, String)>) -> Result<(Cond, usize), String> {
     let first = w.first().ok_or("a condition is missing")?;
+    // `TRIG AT=1m`: a moment by itself.
+    if let Some(t) = key(first, "at") {
+        return Ok((Cond { left: "time".into(), right: t.to_string(), dir: Dir::Cross, nth: 1, td: 0. }, 1));
+    }
     let (left, right, mut used) = match first.split_once('=') {
         Some((a, b)) if !a.is_empty() && !b.is_empty() => (a.to_string(), b.to_string(), 1),
         _ => {
@@ -217,7 +246,7 @@ fn cond(w: &[String]) -> Result<(Cond, usize), String> {
         } else if let Some(v) = key(r, "cross") {
             (c.dir, c.nth) = (Dir::Cross, nth(v)?);
         } else if let Some(v) = key(r, "td") {
-            c.td = number(v)?;
+            c.td = number(v, td, late)?;
         } else {
             break;
         }
@@ -229,6 +258,11 @@ fn cond(w: &[String]) -> Result<(Cond, usize), String> {
 /// Works every `.meas` out on the plots of one run. PARAM may use the ones above it. In a sweep of two sources each curve is
 /// read on its own and gives a result of its own.
 pub fn work(all: &[Meas], plots: &[Plot]) -> Vec<Measured> {
+    work_with(all, plots, &[])
+}
+
+/// The same, with the parameters of the run, which a `.meas` may name: `WHEN V(out)={Vref/2}`.
+pub fn work_with(all: &[Meas], plots: &[Plot], params: &[(String, f64)]) -> Vec<Measured> {
     let mut done: Vec<Measured> = vec![];
     for m in all {
         let plot = match m.kind {
@@ -259,12 +293,21 @@ pub fn work(all: &[Meas], plots: &[Plot]) -> Vec<Measured> {
                     }
                 })
                 .filter_map(|d| Some((d.name.clone(), d.value?)))
+                // A `.meas` counts before a parameter of the same name.
+                .chain(params.iter().filter(|p| !done.iter().any(|d| d.name == p.0)).cloned())
                 .collect();
-            let r = match (&m.kind, plot) {
+            let kind = match in_time(m, &named) {
+                Ok(k) => k,
+                Err(why) => {
+                    done.push(Measured { name: m.name.clone(), value: None, unit: "", why: Some(why), curve });
+                    continue;
+                }
+            };
+            let r = match (&kind, plot) {
                 (Kind::Param(e), _) => param(e, &named).map(|v| (v, "")),
                 (_, None) => Err(format!("there is no {} in this run", m.on.unwrap_or("curve"))),
-                (_, Some(p)) if curve.is_some() => on_plot(&m.kind, &one_curve(p, k), &named),
-                (_, Some(p)) => on_plot(&m.kind, p, &named),
+                (_, Some(p)) if curve.is_some() => on_plot(&kind, &one_curve(p, k), &named),
+                (_, Some(p)) => on_plot(&kind, p, &named),
             };
             done.push(match r {
                 Ok((v, unit)) => Measured { name: m.name.clone(), value: Some(v), unit, why: None, curve },
@@ -273,6 +316,25 @@ pub fn work(all: &[Meas], plots: &[Plot]) -> Vec<Measured> {
         }
     }
     done
+}
+
+/// What a `.meas` asks for, with the numbers that are formulas worked out.
+fn in_time(m: &Meas, named: &[(String, f64)]) -> Result<Kind, String> {
+    let mut kind = m.kind.clone();
+    for (place, text) in &m.late {
+        let v = param(text, named)?;
+        if !v.is_finite() {
+            return Err(format!("{text} is no number here"));
+        }
+        match (&mut kind, place) {
+            (Kind::FindAt(_, at), Place::At) => *at = v,
+            (Kind::Stat(_, _, from, _), Place::From) => *from = Some(v),
+            (Kind::Stat(_, _, _, to), Place::To) => *to = Some(v),
+            (Kind::FindWhen(_, c) | Kind::When(c) | Kind::Between(c, _), Place::Td) | (Kind::Between(_, c), Place::TargTd) => c.td = v,
+            _ => {}
+        }
+    }
+    Ok(kind)
 }
 
 /// Curve `k` of a sweep of two sources, as a plot of its own.
@@ -321,7 +383,7 @@ fn param(e: &str, named: &[(String, f64)]) -> Result<f64, String> {
             Expr::Name(n) => match named.iter().find(|(m, _)| m == n) {
                 Some((_, v)) => Some(Expr::Num(*v)),
                 None if matches!(n.as_str(), "pi" | "e" | "time" | "temp") => None,
-                None => return Err(format!("{n} has no number: it is not a .meas above, or it was not found")),
+                None => return Err(format!("{n} has no number: it is no parameter and no .meas above, or it was not found")),
             },
             _ => None,
         })
@@ -366,6 +428,14 @@ fn bind<'a>(e: &str, points: usize, place: &str, get: &dyn Fn(&str) -> Option<&'
             Expr::Probe(f, args) if f == "vdb" && args.len() == 1 => {
                 let (v, angle, _) = curve(&format!("V({})", args[0]))?;
                 (v.iter().map(|z| C64::real(20. * size((*z, angle)).max(1e-30).log10())).collect(), false, "dB")
+            }
+            Expr::Probe(f, args) if f == "vm" && args.len() == 1 => {
+                let (v, angle, u) = volt(&args[0])?;
+                (v.iter().map(|z| C64::real(size((*z, angle)))).collect(), false, u)
+            }
+            Expr::Probe(f, args) if f == "vp" && args.len() == 1 => {
+                let (v, _, _) = volt(&args[0])?;
+                (v.iter().map(|z| C64::real(z.degrees())).collect(), false, "°")
             }
             // The current into one pin of a transistor: Ic(Q1), Id(M1).
             Expr::Probe(f, args) if args.len() == 1 && matches!(f.as_str(), "ic" | "ib" | "ie" | "id" | "ig" | "is") => {
@@ -459,7 +529,9 @@ fn unit_of(ex: &Expr, units: &[&'static str]) -> Option<&'static str> {
             }
         }
         Expr::If(_, a, b) => unit_of(a, units).filter(|u| unit_of(b, units) == Some(*u)),
-        Expr::Call(n, args) if n == "abs" => unit_of(args.first()?, units),
+        Expr::Call(n, args) if matches!(n.as_str(), "abs" | "mag" | "re" | "im") => unit_of(args.first()?, units),
+        Expr::Call(n, _) if n == "db" => Some("dB"),
+        Expr::Call(n, _) if matches!(n.as_str(), "ph" | "phase") => Some("°"),
         _ => None,
     }
 }
@@ -491,6 +563,17 @@ fn at_point(ex: &Expr, row: &[(C64, bool)], x: f64) -> Result<(C64, bool), Strin
                 return Ok((z, true));
             }
             Expr::Bin(*op, Box::new(Expr::Num(a.0.re)), Box::new(Expr::Num(b.0.re)))
+        }
+        // LTspice's words for the parts of a number over frequency.
+        Expr::Call(n, args) if args.len() == 1 && matches!(n.as_str(), "mag" | "ph" | "phase" | "re" | "im") => {
+            let v = at_point(&args[0], row, x)?;
+            let part = match n.as_str() {
+                "mag" => v.0.abs(),
+                "re" => v.0.re,
+                "im" => v.0.im,
+                _ => v.0.degrees(),
+            };
+            return Ok((C64::real(part), false));
         }
         Expr::Not(a) => Expr::Not(sized(a)?),
         Expr::Bin(op, a, b) => Expr::Bin(*op, sized(a)?, sized(b)?),
@@ -524,6 +607,10 @@ fn crossing(x: &[f64], y: &[f64], c: &Cond) -> Option<f64> {
 }
 
 fn when(c: &Cond, p: &Plot, named: &[(String, f64)]) -> Result<f64, String> {
+    // A moment by itself, `TRIG AT=0`: nothing has to cross anything there.
+    if c.left == "time" && c.dir == Dir::Cross && c.nth == 1 {
+        return param(&c.right, named);
+    }
     let (l, _) = column(&c.left, p, named)?;
     let (r, _) = column(&c.right, p, named)?;
     let d: Vec<f64> = l.iter().zip(r.iter().cycle()).map(|(a, b)| a - b).collect();

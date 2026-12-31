@@ -335,6 +335,9 @@ impl Volt {
                 .child(div().flex_1().min_w_0().truncate().font_family(t.font_mono).child(v.name.clone()))
                 .child(div().flex_none().text_color(c(if v.own { t.ink } else { t.ink_3 })).child(text))
                 .on_click(cx.listener(move |s, _, _, cx| {
+                    if s.desk.is_deck() {
+                        return s.deck_line(part, cx);
+                    }
                     s.desk.picked = [part].into();
                     s.picked(cx);
                 }))
@@ -343,7 +346,7 @@ impl Volt {
         div().flex().flex_col().flex_none().w(px(276.)).min_h_0().gap_1()
             .child(small_title(t, "Tolerances"))
             .child(div().flex().flex_none().gap_2().children(boxes))
-            .child(quiet("Used where the part has no tolerance of its own. Pick a part to give it one, at the right.".into()))
+            .child(quiet(if self.desk.is_deck() { "Used where the part has no tolerance of its own. Write tol=5 behind its value to give it one.".into() } else { "Used where the part has no tolerance of its own. Pick a part to give it one, at the right.".into() }))
             .children(wrong.map(|w| quiet(w).text_color(c(t.changed_ink))))
             .child(div().id("tolerance-list").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().follows_focus()
                 .children(rows)
@@ -377,6 +380,7 @@ impl Volt {
         let body = match (&self.spread.result, &self.spread.refused) {
             (Some(w), _) => body
                 .child(quiet(w.how()))
+                .children(w.yield_words().map(|y| quiet(y).text_color(c(t.ink_2))))
                 .children((!w.parts.still.is_empty()).then(|| quiet(w.parts.still_words())))
                 .child(quarter_kit::pieces::table_head(t, [(104., "Verdict"), (0., "Limit"), (88., "As drawn"), (88., "Lowest"), (88., "Highest")].map(|(wide, word)| (wide, div().child(word).into_any_element()))).mt_1())
                 .children(w.rows.iter().enumerate().map(|(i, r)| self.worst_row(w, i, r, cx))),

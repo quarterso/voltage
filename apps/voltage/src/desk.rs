@@ -186,7 +186,15 @@ impl Desk {
         self.picked = self.sheet.parts().filter(|(_, p)| picked.contains(&p.at)).map(|(i, _)| i).collect();
     }
 
+    /// A netlist has no parts to pick, to place or to join: its text is changed.
+    pub fn is_deck(&self) -> bool {
+        self.sheet.deck_text().is_some()
+    }
+
     pub fn turn(&mut self, how: fn(Turn) -> Turn) {
+        if self.is_deck() {
+            return;
+        }
         self.step();
         for i in self.picked.clone() {
             if let Item::Part(p) = &mut self.sheet.items[i] {
@@ -202,6 +210,9 @@ impl Desk {
     }
 
     pub fn delete(&mut self) -> usize {
+        if self.is_deck() {
+            return 0;
+        }
         let n = self.picked.len();
         if n > 0 {
             self.step();
@@ -217,7 +228,7 @@ impl Desk {
 
     /// Puts a part down with the next free name, and picks it.
     pub fn place(&mut self, name: &str, at: Point, turn: Turn) -> Option<usize> {
-        let s = symbol(name)?;
+        let s = symbol(name).filter(|_| !self.is_deck())?;
         self.step();
         let free = self.sheet.free_name(s.prefix);
         self.sheet.items.push(Item::Part(Placed::new(s.name, at, turn, &free, s.value)));
@@ -227,6 +238,9 @@ impl Desk {
     }
 
     pub fn name_wire(&mut self, at: Point, name: &str) {
+        if self.is_deck() {
+            return;
+        }
         self.step();
         self.sheet.items.push(Item::Flag(at, name.into()));
         self.picked = [self.sheet.items.len() - 1].into();
@@ -234,7 +248,7 @@ impl Desk {
 
     /// One wire in two straight pieces: across first, then down.
     pub fn wire(&mut self, a: Point, b: Point) {
-        if a == b {
+        if a == b || self.is_deck() {
             return;
         }
         self.step();
@@ -300,6 +314,9 @@ impl Desk {
     /// Puts copied parts a little beside where they were, with free names.
     pub fn paste(&mut self, text: &str) -> bool {
         let Ok(s) = Sheet::parse(text) else { return false };
+        if self.is_deck() || s.deck_text().is_some() {
+            return false;
+        }
         self.step();
         let from = self.sheet.items.len();
         for mut i in s.items {
@@ -341,15 +358,51 @@ impl Desk {
 
     /// The command that says what to work out, if the drawing has one.
     pub fn command(&self) -> Option<(usize, &str)> {
+        if let Some(text) = self.sheet.deck_text() {
+            return text.lines().skip(1).find(|l| analysis(l)).map(|l| (0, l.trim()));
+        }
         self.sheet.items.iter().enumerate().find_map(|(i, x)| match x {
             Item::Text { text, command: true, .. } if text.lines().any(|l| [".op", ".tran", ".ac", ".dc"].iter().any(|c| l.trim().to_lowercase().split_whitespace().next() == Some(c))) => Some((i, text.as_str())),
             _ => None,
         })
     }
 
+    /// Writes the `.end` of a netlist that has none. True when it did.
+    pub fn end_deck(&mut self) -> bool {
+        let Some(text) = self.sheet.deck_text() else { return false };
+        if text.lines().skip(1).any(|l| l.trim().eq_ignore_ascii_case(".end")) {
+            return false;
+        }
+        let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let new = self.sheet.with_deck_text(&format!("{}{eol}.end{eol}", text.trim_end()));
+        self.sheet = new;
+        self.version += 1;
+        true
+    }
+
     /// Replaces that command, or writes one below the drawing.
     pub fn set_command(&mut self, line: &str) {
         self.step();
+        if let Some(text) = self.sheet.deck_text() {
+            // In a netlist the first one is replaced where it stands, and any other is made a comment. Every other line stays.
+            let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+            let mut done = false;
+            let mut out: Vec<String> = text.lines().enumerate().map(|(i, l)| match (i > 0 && analysis(l), done) {
+                (true, false) => {
+                    done = true;
+                    line.to_string()
+                }
+                (true, true) => format!("* {l}"),
+                _ => l.to_string(),
+            }).collect();
+            if !done {
+                let end = out.iter().skip(1).position(|l| l.trim().eq_ignore_ascii_case(".end")).map_or(out.len(), |i| i + 1);
+                out.insert(end.max(1).min(out.len()), line.to_string());
+            }
+            let new = self.sheet.with_deck_text(&(out.join(eol) + eol));
+            self.sheet = new;
+            return;
+        }
         match self.command().map(|(i, _)| i) {
             Some(i) => {
                 if let Item::Text { text, .. } = &mut self.sheet.items[i] {
@@ -363,6 +416,11 @@ impl Desk {
             }
         }
     }
+}
+
+/// Whether a line says what to work out.
+fn analysis(line: &str) -> bool {
+    line.split_whitespace().next().is_some_and(|k| [".op", ".tran", ".ac", ".dc"].iter().any(|c| k.eq_ignore_ascii_case(c)))
 }
 
 /// Steps a part of a sheet: its value becomes a parameter, and a line below the drawing gives that parameter each of the
@@ -462,6 +520,26 @@ mod tests {
         assert!(d.step_value(i).unwrap_err().contains("stepped already"));
         assert!(d.undo());
         assert!(matches!(&d.sheet.items[i], Item::Part(p) if p.value() == "10k"), "one undo takes it all back");
+    }
+
+    #[test]
+    fn a_netlist_keeps_its_lines_when_its_run_is_changed() {
+        let mut d = Desk::open(Sheet::deck("t\r\n.tran 1u 5m\r\nR1 a 0 1k\r\n.ac dec 10 1 1k\r\n.end\r\n"));
+        assert_eq!(d.command(), Some((0, ".tran 1u 5m")));
+        d.set_command(".op");
+        assert_eq!(d.sheet.deck_text(), Some("t\r\n.op\r\nR1 a 0 1k\r\n* .ac dec 10 1 1k\r\n.end\r\n"));
+        let mut d = Desk::open(Sheet::deck("t\nR1 a 0 1k\n.end\n"));
+        d.set_command(".tran 1m");
+        assert_eq!(d.sheet.deck_text(), Some("t\nR1 a 0 1k\n.tran 1m\n.end\n"));
+        // Saved, it has its .end, once.
+        let mut e = Desk::open(Sheet::deck("t\r\nR1 a 0 1k"));
+        assert!(e.end_deck() && !e.end_deck());
+        assert_eq!(e.sheet.deck_text(), Some("t\r\nR1 a 0 1k\r\n.end\r\n"));
+        // Nothing is drawn into it, and it is not deleted as a part would be.
+        d.picked = [0].into();
+        assert!(d.place("res", (0, 0), Turn::default()).is_none() && d.delete() == 0 && !d.paste("Version 4\nWIRE 0 0 16 0\n"));
+        d.wire((0, 0), (16, 0));
+        assert_eq!(d.sheet.items.len(), 1);
     }
 
     #[test]

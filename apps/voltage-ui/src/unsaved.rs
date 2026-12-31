@@ -240,6 +240,8 @@ fn its_drawing(f: PathBuf) -> PathBuf {
         return folder.into();
     }
     let name = f.to_string_lossy().into_owned();
-    let drawing = name.strip_suffix(".lab.csv").or_else(|| name.strip_suffix(".limits.txt")).map(|n| PathBuf::from(format!("{n}.asc")));
-    drawing.filter(|d| d.is_file()).unwrap_or(f)
+    let drawing = name.strip_suffix(".lab.csv").or_else(|| name.strip_suffix(".limits.txt"));
+    // A drawing, or else a netlist of that name.
+    let drawing = drawing.and_then(|n| ["asc", "cir", "net", "sp", "spi", "spice", "ckt", "cki"].iter().map(|e| PathBuf::from(format!("{n}.{e}"))).find(|d| d.is_file()));
+    drawing.unwrap_or(f)
 }

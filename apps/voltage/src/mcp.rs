@@ -451,7 +451,7 @@ fn in_time<T>(limit: Duration, run: impl FnOnce(&AtomicBool) -> T) -> Result<T, 
 
 /// The files that count in a check of captures and are none, by their name in small letters.
 fn beside_captures(name: &str) -> bool {
-    [crate::bench::LIMITS, crate::bench::SETUP, crate::power::RAILS].contains(&name) || name.ends_with(crate::bench::mask_test::ENDING) || name.ends_with(".lab.csv")
+    [crate::bench::LIMITS, crate::bench::SETUP, crate::power::RAILS, crate::bench::math::MATH].contains(&name) || name.ends_with(crate::bench::mask_test::ENDING) || name.ends_with(".lab.csv")
 }
 
 fn kind_of(name: &str) -> Option<(&'static str, &'static [&'static str])> {
@@ -631,10 +631,10 @@ fn bench_check(p: &Place, a: &Value) -> Result<Answer, String> {
 fn check_drawing(p: &Place, a: &Value) -> Result<Answer, String> {
     let (path, bytes) = p.file("file", a)?;
     let shown = p.shown(&path);
-    if !ends(&path, "asc") {
+    if !ends(&path, "asc") && !quarter_schematic::is_deck(&shown) {
         return Err(format!("`file`: {shown} is not an .asc drawing. voltage_board_check checks a KiCad project"));
     }
-    if let Some(why) = crate::work::cut_off(&bytes) {
+    if let Some(why) = crate::work::cut_off_in(&shown, &bytes) {
         return Err(format!("{shown}: {why}. Nothing was checked"));
     }
     let mut sums = Map::new();
@@ -652,7 +652,7 @@ fn check_drawing(p: &Place, a: &Value) -> Result<Answer, String> {
         sums.insert(p.shown(file), json!(b.sha256));
     }
     let own_limits = sim_check::together(&mut limits, own.map(|o| o.1), named.as_ref().map(|n| n.1.as_str()));
-    let sheet = Sheet::read(&bytes).map_err(|e| format!("Could not open {shown}: {e}"))?;
+    let sheet = Sheet::open(&shown, &bytes).map_err(|e| format!("Could not open {shown}: {e}"))?;
     let (dir, title) = (folder_of(&path), stem(&path));
     let work = in_time(p.caps.simulation, |stop| crate::work::work(&sheet, &title, Some(&dir), stop))?;
     work.files.iter().for_each(|(f, sum)| _ = sums.insert(p.shown(f), json!(sum)));
