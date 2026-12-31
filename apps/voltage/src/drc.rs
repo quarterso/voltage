@@ -51,10 +51,10 @@ fn ring(p: &Pad) -> Option<f64> {
 }
 
 /// Sets of things that are joined.
-struct Sets(Vec<usize>);
+pub(crate) struct Sets(pub(crate) Vec<usize>);
 
 impl Sets {
-    fn top(&mut self, mut i: usize) -> usize {
+    pub(crate) fn top(&mut self, mut i: usize) -> usize {
         while self.0[i] != i {
             self.0[i] = self.0[self.0[i]];
             i = self.0[i];
@@ -62,7 +62,7 @@ impl Sets {
         i
     }
 
-    fn join(&mut self, a: usize, b: usize) {
+    pub(crate) fn join(&mut self, a: usize, b: usize) {
         let (a, b) = (self.top(a), self.top(b));
         self.0[a] = b;
     }

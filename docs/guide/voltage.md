@@ -408,7 +408,7 @@ voltage change old.kicad_sch new.kicad_sch --tests tests.csv --sheet retest.csv 
 It lists what changed, the nets it touches and the components on them, and the tests to do again. `tests.csv` has the columns `Test`, `On` (nets or components, such as `+3V3 U1`) and `Requirement`. A touched net that no test names is said. Only the wires are followed: what a chip does with a change on its other pins is for you to look at. Fill in the retest sheet as you test. `--record` adds a line with the date, both versions, the changes and how the tests stand.
 
 ## View a KiCad board
-Open a `.kicad_pcb` or a `.kicad_sch` from KiCad 6 or later. Boards open read-only: edit them in KiCad. A schematic that you created in Voltage on this computer opens for editing. Every other one opens read-only with the reason, and **Edit a copy**.
+Open a `.kicad_pcb` or a `.kicad_sch` from KiCad 6 or later. A board opens for editing: see [Edit a board layout](#edit-a-board-layout). A schematic that you created in Voltage on this computer opens for editing. Every other one opens read-only with the reason, and **Edit a copy**.
 
 - **Layers** on the left: click one to show or hide it. **Show back** shows the back side.
 - Click a track or a pad to highlight its net. On the right are the net's length, the width of that track, and every component on the net.
@@ -424,6 +424,25 @@ Above the board are its size, the number of copper layers, the holes and the min
 **The files for the board house (command line only).** `voltage gerber-check FOLDER HOUSE.csv` reads the Gerber and Excellon files that you are about to send, from any program, and holds them against what your board house can make. Unpack the ZIP first and name the folder. It says PASS, FAIL or Not checked for each of these: every file read to its end, every layer there, the outline closed, copper and holes inside it, and for each copper layer the narrowest drawn track and the narrowest gap, then the smallest drill and the least wall between two holes or slots, each with its place on the board. `HOUSE.csv` is the table of `voltage fab`, or type the numbers: `--track 0.15 --gap 0.15 --drill 0.3 --wall 0.5`. No number is built in: one that you do not give is Not checked, and the command ends with 5. `--layers 4` says how many copper layers you order. `--without mask` and `--without holes` are for a board that has none. The whole width of each drill has to lie inside the outline, not only its middle. A module with plated half holes on its edge says how many there are: `--half-holes 24`. Then exactly 24 have to be there, their pads may reach over the edge too, and a hole that is not plated still may not reach over the edge. Three or more small ones in a row on the edge, 1 mm or less and not plated, are Not checked: boards are broken off along such rows. A hole in a loop inside the outline is Not checked: a cutout and a board in a panel are drawn the same way. `--to page.html` writes the report with the SHA-256 of every file, so that you can show later which files were checked.
 
 A layer that is not read exactly gets no PASS for its track and gap. That is so for shapes that take copper away (clear polarity, as some programs write their pours), for copies by step and repeat, for a plane drawn as its gaps, and for a file without its end. It does not know nets, so it sees no short and no open; annular rings and mask openings are not in it. The narrowest track is that of the drawn lines. Filled areas are held against the same limit, for some programs write their tracks that way: one that may be narrower somewhere, in a neck or in a spike sharper than 40 degrees, makes the check Not checked and names the place. Look at the files in a Gerber viewer too. An example is in `apps/voltage/examples/gerber-check`.
+
+## Edit a board layout
+Open a `.kicad_pcb` from KiCad 6 to 10, or **Sample: board layout** under Examples.
+
+- **Move:** drag a component. It goes by the grid that is set at the right. Type X, Y or the angle to place it exactly. R rotates it by 90 degrees, and the button beside it puts it on the other side of the board. Tracks stay where they are.
+- **Draw a track:** press X, click a pad, a track or a via, click for corners, and click a pad of the same net to finish. Double-click ends it in an empty place. L goes on with the next copper layer and places a via. Esc cancels the track, and Esc once more puts the tool away.
+- **Delete:** click a track or a via and press Delete. Shift-click selects more.
+- **Undo** and **Redo** go through every step. The history is on the right.
+- **Save** writes the file. The board as you opened it is kept beside it as `NAME.kicad_pcb.before`. When KiCad saved the file meanwhile, nothing is written over.
+
+Thin lines show the connections that are still missing, and the list on the right names them. Copper of different nets that touches is listed as a short circuit. A track that would touch a different net is refused, and one that is nearer than the clearance is drawn and named. Clearance, width and via size come from the net class Default of the `.kicad_pro` beside the board, or are 0.2 mm, 0.2 mm and 0.6 mm with a 0.3 mm hole.
+
+```
+voltage board sensor-supply.kicad_pcb                                  # what is not connected
+voltage board sensor-supply.kicad_pcb "move R1 to 110,112" "rotate R2 180"
+voltage board sensor-supply.kicad_pcb --to try.kicad_pcb "track C1.1 U1.3 width 0.4"
+```
+
+**Not there yet:** filling copper zones (press B in KiCad after a change), adding or removing components, updating the board from the schematic, pushing tracks aside, arcs, net classes other than Default, keepout areas, and drawing the board outline. Run KiCad's DRC before you order.
 
 ## Simulate a KiCad schematic
 You do not have to redraw the circuit. On the command line:

@@ -34,6 +34,9 @@ impl Volt {
             let was = p.path.as_ref().map(|_| p.doc.seen().to_string()).unwrap_or_default();
             all.push(Work { file: p.path.clone().unwrap_or_else(|| unfiled("schematic")), text: p.doc.text().to_string(), was });
         }
+        if let Some((d, x)) = self.bench.as_ref().and_then(|d| Some((d, d.edit.as_ref()?))).filter(|(_, x)| x.ed.doc().is_dirty()) {
+            all.push(Work { file: d.path.clone(), text: x.ed.doc().text().to_string(), was: x.ed.doc().seen().to_string() });
+        }
         all
     }
 

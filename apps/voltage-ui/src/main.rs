@@ -14,6 +14,7 @@ mod captures;
 mod paper;
 mod limits;
 mod ratings;
+mod route;
 mod spread;
 mod sums;
 mod tune;

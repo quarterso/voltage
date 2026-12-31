@@ -221,7 +221,10 @@ pub enum Front {
     Captures,
     Paper,
     Start,
+    /// A KiCad file that is only read.
     Board,
+    /// A board layout that can be changed.
+    Layout,
     Chip,
     Circuit,
 }
@@ -238,6 +241,7 @@ pub fn offered(id: &str, front: Front, result: bool) -> bool {
     match front {
         Front::Sums | Front::Start | Front::Board => false,
         Front::Captures => id == "file.save",
+        Front::Layout => matches!(id, "file.save" | "file.save-as" | "edit.undo" | "edit.redo" | "edit.turn" | "edit.side" | "edit.delete" | "tool.track" | "tool.via" | "view.fit" | "view.in" | "view.out"),
         Front::Paper => id == "view.commands" || crate::paper::HERE.contains(&id),
         Front::Chip => matches!(id, "file.save" | "run" | "run.all" | "run.stop" | "view.fit" | "view.in" | "view.out" | "view.next" | "view.last" | "edit.delete"),
         Front::Circuit => id.starts_with("part.") || matches!(id, "file.save" | "file.save-as" | "run" | "run.all" | "edit.undo" | "edit.redo" | "edit.copy" | "edit.cut" | "edit.paste" | "edit.select-all" | "edit.delete" | "edit.turn" | "edit.flip" | "edit.value-up" | "edit.value-down" | "tool.wire" | "tool.ground" | "tool.name" | "view.steps" | "view.add-curve" | "view.keep-run" | "view.ask" | "view.fit" | "view.in" | "view.out"),
@@ -281,6 +285,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("tool.name", "Place net label", "n"),
     ("tool.power", "Place power symbol", "p"),
     ("tool.no-connect", "Place no-connect flag", "q"),
+    ("tool.track", "Draw track on the board", "x"),
+    ("tool.via", "Next copper layer, with a via", "l"),
+    ("edit.side", "Put on the other side of the board", ""),
     ("edit.flip-down", "Mirror vertically", "shift-m"),
     ("edit.value", "Edit value", "v"),
     ("edit.value-up", "Value one step up (E24)", "alt-up"),
@@ -341,6 +348,9 @@ impl Volt {
                 s.look_at_good(cx);
                 // Saved in KiCad meanwhile: shown as it is now.
                 if let Some(f) = s.paper.as_ref().filter(|p| !p.doc.is_dirty()).and_then(|p| p.path.clone().filter(|f| p.watch.changed(f))) {
+                    s.open(&f, cx);
+                }
+                if let Some(f) = s.bench.as_ref().filter(|b| b.edit.as_ref().is_some_and(|x| !x.ed.doc().is_dirty() && x.watch.changed(&b.path))).map(|b| b.path.clone()) {
                     s.open(&f, cx);
                 }
                 // A drawing or its limits that were put back, or that an agent changed, are shown as they are now.
@@ -451,6 +461,9 @@ impl Volt {
         if self.paper.as_ref().is_some_and(|p| p.doc.is_dirty()) {
             open.push("the KiCad schematic".to_string());
         }
+        if self.layout_dirty() {
+            open.push("the board layout".to_string());
+        }
         // A lab table of a drawing that has no file is kept nowhere (gate blocker 5), nor is one that was not written.
         if self.lab_unkept() {
             open.push("the lab table".to_string());
@@ -471,8 +484,8 @@ impl Volt {
             Front::Paper
         } else if self.home {
             Front::Start
-        } else if self.bench.is_some() {
-            Front::Board
+        } else if let Some(b) = &self.bench {
+            if b.edit.is_some() { Front::Layout } else { Front::Board }
         } else if self.chip.is_some() {
             Front::Chip
         } else {
@@ -544,6 +557,9 @@ impl Volt {
                 if self.paper.as_ref().is_some_and(|p| p.doc.is_dirty()) {
                     self.paper_save(false, cx);
                 }
+                if self.layout_dirty() {
+                    self.board_save(false, cx);
+                }
                 // A Save that asks where to is still on its way: nothing is let go until it is done, and the person tries again.
                 if self.close_question(cx).is_none() {
                     again(self, cx);
@@ -587,6 +603,10 @@ impl Volt {
         }
         if self.paper.as_ref().is_some_and(|p| p.doc.is_dirty()) {
             self.paper = None;
+            self.home = true;
+        }
+        if self.layout_dirty() {
+            self.bench = None;
             self.home = true;
         }
     }
@@ -1744,6 +1764,9 @@ impl Volt {
         if k.key == "escape" && self.paper.is_some() {
             return self.paper_escape(cx);
         }
+        if k.key == "escape" && self.front() == Front::Layout {
+            return self.board_escape(cx);
+        }
         if k.key == "escape" {
             self.tool = match self.tool {
                 Tool::Wire(Some(_)) => Tool::Wire(None),
@@ -1803,8 +1826,8 @@ impl Volt {
             "view.sums" => self.open_sums(cx),
             "view.serial" => quarter_serial_ui::open("voltage", "quarter.voltage", cx),
             "file.versions" => {
-                let file = self.chip.as_ref().map(|k| k.root.clone()).or_else(|| self.paper.as_ref().and_then(|p| p.path.clone())).or_else(|| self.file.clone()).or_else(|| self.recent.first().cloned());
-                let unsaved = self.chip.as_ref().is_some_and(|k| k.dirty()) || self.desk.is_dirty() || self.paper.as_ref().is_some_and(|p| p.doc.is_dirty());
+                let file = self.chip.as_ref().map(|k| k.root.clone()).or_else(|| self.paper.as_ref().and_then(|p| p.path.clone())).or_else(|| self.bench.as_ref().map(|b| b.path.clone())).or_else(|| self.file.clone()).or_else(|| self.recent.first().cloned());
+                let unsaved = self.chip.as_ref().is_some_and(|k| k.dirty()) || self.desk.is_dirty() || self.layout_dirty() || self.paper.as_ref().is_some_and(|p| p.doc.is_dirty());
                 if let Err(e) = quarter_kit::versions::show(file.as_deref(), unsaved, "quarter.voltage", cx) {
                     self.say(e, false, cx);
                 }
@@ -1825,6 +1848,9 @@ impl Volt {
             "app.settings" => self.settings("look", cx),
             "help.about" => self.settings("about", cx),
             _ if self.paper.is_some() => self.paper_command(id, window, cx),
+            _ if self.front() == Front::Layout => self.board_command(id, cx),
+            // Behind the calculators, asked for by the question of the closing window.
+            "file.save" if self.layout_dirty() => self.board_save(false, cx),
             _ if self.chip.is_some() && !self.home => _ = self.chip_command(id, cx),
             "run" | "file.save" | "file.save-as" if self.home => self.say("No circuit is open. Click New circuit, or open an example.", false, cx),
             "file.save" | "file.save-as" if self.bench.is_some() => self.say("This KiCad file is read-only here, so there is nothing to save. Change it in KiCad.", false, cx),
@@ -2310,7 +2336,7 @@ mod report_tests {
         }
         assert!(!offered("tool.power", Front::Circuit, true) && offered("tool.power", Front::Paper, true));
         // Every command is in the menu of some page.
-        let all = [Front::Sums, Front::Captures, Front::Paper, Front::Start, Front::Board, Front::Chip, Front::Circuit];
+        let all = [Front::Sums, Front::Captures, Front::Paper, Front::Start, Front::Board, Front::Layout, Front::Chip, Front::Circuit];
         for (id, _, _) in COMMANDS {
             assert!(all.iter().any(|f| offered(id, *f, true)), "{id} is in no menu");
         }

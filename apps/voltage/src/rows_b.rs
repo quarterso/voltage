@@ -9,6 +9,7 @@ type Cli = fn(Vec<String>) -> Result<i32, String>;
 
 /// Name, usage and what it runs.
 const ALL: &[(&str, &str, Cli)] = &[
+    ("board", crate::board_edit::USAGE, crate::board_edit::run),
     ("buses", crate::buses::USAGE, crate::buses::run),
     ("gerber", crate::gerber::USAGE, crate::gerber::run),
     ("gerber-check", crate::gerber_check::USAGE, crate::gerber_check::run),

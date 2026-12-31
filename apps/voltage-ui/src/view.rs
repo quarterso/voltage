@@ -68,12 +68,13 @@ impl Volt {
         }
         if let Some(d) = &self.bench {
             return div().flex().flex_1().min_w_0().items_center().gap_1()
-                .child(control(div(), cx).id("home").role(Role::Button).aria_label("Back to Start").flex().flex_none().items_center().gap_2().h(px(32.)).px_1p5().rounded_lg().cursor_pointer().hover(|h| h.bg(c(t.surface_hover))).child(quarter_kit::brand::mark(&t)).child(div().text_size(px(quarter_kit::scale::BODY)).font_weight(FontWeight::SEMIBOLD).child(d.title.clone())).on_click(cx.listener(|s, _, _, cx| {
-                    (s.home, s.bench) = (true, None);
-                    cx.notify();
+                .child(control(div(), cx).id("home").role(Role::Button).aria_label("Back to Start").flex().flex_none().items_center().gap_2().h(px(32.)).px_1p5().rounded_lg().cursor_pointer().hover(|h| h.bg(c(t.surface_hover))).child(quarter_kit::brand::mark(&t)).child(div().text_size(px(quarter_kit::scale::BODY)).font_weight(FontWeight::SEMIBOLD).child(d.title.clone())).when(self.layout_dirty(), |x| x.child(div().size(px(7.)).rounded_full().bg(c(t.action)))).on_click(cx.listener(|s, _, w, cx| {
+                    let page = s.start.page;
+                    s.to_start(page, w, cx);
                 })))
                 .child(self.menu.clone())
                 .child(div().flex_1())
+                .when(d.edit.is_some(), |x| x.child(control(icon_button(&t, "file.save", "save", self.tip("Save", "file.save", cx), false, cx.listener(|s, _, w, cx| s.command("file.save", w, cx))), cx)))
                 .child(control(icon_button(&t, "file.open", "folder-open", self.tip("Open", "file.open", cx), false, cx.listener(|s, _, _, cx| s.ask_open(cx))), cx))
                 .child(end)
                 .child(div().w(px(6.)))
@@ -493,7 +494,7 @@ impl Volt {
         ];
         if !home {
             // What is open, below the places, with room between.
-            let (name, words) = if self.sums.is_some() { ("ruler", "Calculators") } else if self.captures.is_some() { ("chart-line", "Scope captures") } else if self.paper.is_some() { ("wire", "Board schematic") } else if self.chip.is_some() { ("cpu", "HDL project") } else if self.bench.is_some() { ("cpu", "KiCad file") } else { ("file", "Circuit") };
+            let (name, words) = if self.sums.is_some() { ("ruler", "Calculators") } else if self.captures.is_some() { ("chart-line", "Scope captures") } else if self.paper.is_some() { ("wire", "Board schematic") } else if self.chip.is_some() { ("cpu", "HDL project") } else if self.front() == crate::state::Front::Layout { ("cpu", "Board layout") } else if self.bench.is_some() { ("cpu", "KiCad file") } else { ("file", "Circuit") };
             top.push(div().h(px(quarter_kit::scale::S3)).into_any_element());
             top.push(quarter_kit::pieces::rail_item(t, "rail-open", name, words, true, |_, _, _| {}).into_any_element());
         }
@@ -615,6 +616,7 @@ impl Volt {
                 .child(card("tolerance-sample".into(), "Sample: Monte Carlo yield".into(), "An RC charge a hundred times with parts off by their tolerance. See the spread and how many pass.".into(), picture(voltage::samples::tolerance_run()).into_any_element()).on_click(cx.listener(|v, _, _, cx| v.open_tolerance_run(cx))))
                 .child(card("netlist-sample".into(), "Sample: SPICE netlist".into(), "A filter with an op amp model, stepped over three loads, with limits. See the runs together, the worst case and the yield.".into(), icon("file", 40., c(t.action)).into_any_element()).on_click(cx.listener(|v, _, _, cx| v.open_netlist(cx))))
                 .child(card("power-sample".into(), "Sample: switch-on power".into(), "Voltage and current of a made-up switch-on. The power is a channel of math, held against its limit.".into(), icon("chart-line", 40., c(t.action)).into_any_element()).on_click(cx.listener(|v, _, _, cx| v.ask_power_sample(cx))))
+                .child(card("layout-sample".into(), "Sample: board layout".into(), "A small board with 12 connections left to draw. Move the components, draw the tracks, save it for KiCad.".into(), icon("cpu", 40., c(t.action)).into_any_element()).on_click(cx.listener(|v, _, _, cx| v.open_layout_sample(cx))))
                 .child(card("rails-sample".into(), "Sample: rail budget".into(), "A KiCad schematic with two regulators: one gets too hot, one current is missing.".into(), icon("layers", 40., c(t.action)).into_any_element()).on_click(cx.listener(|v, _, _, cx| v.open_rails_sample(cx)))))
     }
 
@@ -764,7 +766,7 @@ mod layout_tests {
     /// split by lines and not cards, every text a size of the one scale.
     #[test]
     fn the_window_is_one_layout_from_the_kit() {
-        let sources: [(&str, &str); 15] = [
+        let sources: [(&str, &str); 16] = [
         ("beside.rs", include_str!("beside.rs")),
         ("board.rs", include_str!("board.rs")),
         ("captures.rs", include_str!("captures.rs")),
@@ -774,6 +776,7 @@ mod layout_tests {
         ("ratings.rs", include_str!("ratings.rs")),
         ("spread.rs", include_str!("spread.rs")),
         ("paper.rs", include_str!("paper.rs")),
+        ("route.rs", include_str!("route.rs")),
         ("sheet.rs", include_str!("sheet.rs")),
         ("side.rs", include_str!("side.rs")),
         ("state.rs", include_str!("state.rs")),

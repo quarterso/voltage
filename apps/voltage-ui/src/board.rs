@@ -1,5 +1,5 @@
 //! The page of a KiCad board or schematic: look at it layer by layer, find a part, and press a track to see all of its
-//! net and who hangs on it. It only reads: KiCad stays the place to change a board.
+//! net and who hangs on it. A board is changed with the tools of `crate::route`; a schematic is only read here.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,15 +16,17 @@ use crate::state::Volt;
 pub struct Bench {
     pub title: String,
     pub path: PathBuf,
-    board: Arc<Board>,
+    pub(crate) board: Arc<Board>,
     /// The numbers of a schematic, or why there are none.
     count: Result<plan::Count, String>,
     /// Why it cannot be edited here.
     why: String,
-    view: Entity<PlanView>,
+    pub(crate) view: Entity<PlanView>,
     find: Entity<Input>,
     /// For each net, the parts that hang on it and how long its tracks are, worked out once.
-    nets: Vec<(Vec<String>, f32)>,
+    pub(crate) nets: Vec<(Vec<String>, f32)>,
+    /// A board that can be changed, with its tools. None for a schematic, and for a board that is only read.
+    pub edit: Option<crate::route::Edit>,
     /// The Board check of the project, where there is a board to hold it against.
     pub check: Option<voltage::board_check::Report>,
     /// The schematic with its sheets, simulated at rest: the lines to read, and the circuit. Or why it could not be.
@@ -42,6 +44,9 @@ impl Bench {
         let t = t.clone();
         self.find.update(cx, |i, _| i.theme = t.clone());
         self.entry.update(cx, |i, _| i.theme = t.clone());
+        if let Some(x) = &self.edit {
+            x.dress(&t, cx);
+        }
         self.view.update(cx, |v, cx| {
             v.theme = t;
             v.again(cx);
@@ -50,7 +55,7 @@ impl Bench {
 }
 
 /// Who hangs on each net, and the millimetres of track.
-fn nets(b: &Board) -> Vec<(Vec<String>, f32)> {
+pub(crate) fn nets(b: &Board) -> Vec<(Vec<String>, f32)> {
     let mut out: Vec<(Vec<String>, f32)> = vec![(vec![], 0.); b.plan.nets.len()];
     for i in &b.plan.items {
         let Some(n) = out.get_mut(i.net as usize).filter(|_| i.net != 0) else { continue };
@@ -101,8 +106,14 @@ impl Volt {
             let locked = quarter_board::Doc::read(text.as_bytes()).ok().and_then(|d| d.locked().map(String::from));
             // The checks read the files again, beside this one: a project with a board has its verdict.
             let check = voltage::board_check::find(&path).ok().filter(|p| p.pcb.is_some()).and_then(|_| voltage::board_check::check(&path).ok());
-            let why = if b.board { "Read-only. Voltage does not edit boards. Edit this file in KiCad, then reopen it here.".into() } else { locked.unwrap_or_else(|| format!("Read-only. {} To change it, edit a copy. The original is not changed.", quarter_board::doc::WHY)) };
-            Ok::<_, String>((path, b, n, count, why, check))
+            let edit = b.board.then(|| voltage::board_edit::Editor::read(text.as_bytes(), voltage::board_edit::Rules::beside(&path)));
+            let why = if let Some(edit) = &edit {
+                match edit {
+                    Ok(_) => format!("Save writes this file. The board as you opened it is kept beside it as {}.before.", path.file_name().unwrap_or_default().to_string_lossy()),
+                    Err(e) => format!("Read-only. {}.", e.trim_end_matches('.')),
+                }
+            } else { locked.unwrap_or_else(|| format!("Read-only. {} To change it, edit a copy. The original is not changed.", quarter_board::doc::WHY)) };
+            Ok::<_, String>((path, b, n, count, why, check, edit.and_then(Result::ok)))
         });
         let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
         cx.spawn(async move |this, cx| {
@@ -114,7 +125,7 @@ impl Volt {
                 match out {
                     // The drawing behind may have been changed while the file was read.
                     Ok(_) if !s.may_leave(cx) => {}
-                    Ok((path, b, nets, count, why, check)) => s.show_board(name, path, b, nets, (count, why), check, cx),
+                    Ok((path, b, nets, count, why, check, edit)) => s.show_board(name, path, b, nets, (count, why), check, edit, cx),
                     Err(e) => s.say(format!("Could not open {name}: {e}."), false, cx),
                 }
             })
@@ -123,7 +134,8 @@ impl Volt {
         .detach();
     }
 
-    fn show_board(&mut self, title: String, path: PathBuf, b: Board, nets: Vec<(Vec<String>, f32)>, (count, why): (Result<plan::Count, String>, String), check: Option<voltage::board_check::Report>, cx: &mut Context<Self>) {
+    #[allow(clippy::too_many_arguments)]
+    fn show_board(&mut self, title: String, path: PathBuf, b: Board, nets: Vec<(Vec<String>, f32)>, (count, why): (Result<plan::Count, String>, String), check: Option<voltage::board_check::Report>, edit: Option<voltage::board_edit::Editor>, cx: &mut Context<Self>) {
         // What is opened is shown, and not behind the captures page (gate blocker 6, trigger B).
         self.captures = None;
         let (theme, plan) = (self.theme.clone(), Arc::new(b.plan.clone()));
@@ -135,7 +147,8 @@ impl Volt {
             }
         })
         .detach();
-        cx.subscribe(&view, |_, _, _: &PlanEvent, cx| cx.notify()).detach();
+        cx.subscribe(&view, |s: &mut Self, _, e: &PlanEvent, cx| s.board_hand(e, cx)).detach();
+        let edit = edit.map(|e| crate::route::Edit::new(e, &path, &theme, cx));
         let find = cx.new(|cx| Input::new(if b.board { "Find a component or net" } else { "Find a component" }, theme, cx));
         cx.subscribe(&find, |s: &mut Self, _, e, cx| {
             if matches!(e, InputEvent::Changed) {
@@ -154,11 +167,12 @@ impl Volt {
         (self.chip, self.sums) = (None, None);
         // A schematic with a plan of its rails beside it shows its budget at once.
         let planned = !b.board && voltage::rail_budget::plan_beside(&path).is_file();
-        self.bench = Some(Bench { title, path, board: Arc::new(b), count, why, view, find, nets, check, sim: None, bom: None, rails: None, entry });
+        self.bench = Some(Bench { title, path, board: Arc::new(b), count, why, view, find, nets, edit, check, sim: None, bom: None, rails: None, entry });
         (self.home, self.notice) = (false, None);
         if planned {
             self.rail_budget(cx);
         }
+        self.layout_begins(cx);
         cx.notify();
     }
 
@@ -418,7 +432,7 @@ impl Volt {
             });
         quarter_kit::dock::split(&t).flex_1().min_w_0().min_h_0()
             .child(self.board_left(d, cx))
-            .child(quarter_kit::dock::region(t).flex().flex_col().flex_1().min_w_0().min_h_0().overflow_hidden().child(facts).child(div().flex_1().min_h_0().child(d.view.clone())).children(d.view.read(cx).pointer.map(|p| div().absolute().bottom_2().left_3().px_2().rounded_md().bg(c(t.surface).opacity(0.85)).font_family(t.font_mono).text_size(px(quarter_kit::scale::NOTE)).text_color(c(t.ink_3)).child(format!("{:.2}, {:.2} mm", p.0, p.1)))).relative())
+            .child(quarter_kit::dock::region(t).flex().flex_col().flex_1().min_w_0().min_h_0().overflow_hidden().child(facts).child(div().flex_1().min_h_0().child(d.view.clone())).children(d.view.read(cx).pointer.map(|p| div().absolute().bottom_2().left_3().px_2().rounded_md().bg(c(t.surface).opacity(0.85)).font_family(t.font_mono).text_size(px(quarter_kit::scale::NOTE)).text_color(c(t.ink_3)).child(format!("{:.2}, {:.2} mm", p.0, p.1)))).children(d.edit.as_ref().map(|x| self.board_tools(x, cx))).relative())
             .child(self.board_right(d, cx))
     }
 
@@ -494,7 +508,7 @@ impl Volt {
         let part = item.map_or(view.lit.1, |i| i.part);
         let net = item.map_or(view.lit.0, |i| i.net);
         let pair = |a: &str, b: String| div().flex().gap_2().py(px(2.)).child(div().flex_none().w(px(92.)).text_color(c(t.ink_3)).child(a.to_string())).child(div().flex_1().min_w_0().child(b));
-        let mut out: Vec<AnyElement> = vec![];
+        let mut out: Vec<AnyElement> = d.edit.as_ref().map_or(vec![], |x| self.layout_side(x, cx));
         if let Some(r) = &d.check {
             out.push(self.check_view(r));
         }

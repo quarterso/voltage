@@ -84,18 +84,23 @@ impl Doc {
     }
 
     pub fn read(bytes: &[u8]) -> Result<Doc, String> {
+        Doc::of(bytes, "kicad_sch", "schematic", (OLDEST, NEWEST))
+    }
+
+    /// A file of this kind, and the oldest and the newest format of it that may be changed.
+    pub(crate) fn of(bytes: &[u8], kind: &str, called: &str, (oldest, newest): (u32, u32)) -> Result<Doc, String> {
         let text = std::str::from_utf8(bytes).map_err(|_| "the text encoding is not UTF-8, which KiCad files use")?;
         let root = parse(text)?;
-        if root.name() != "kicad_sch" {
-            return Err("it is not a KiCad schematic of version 6 or later".into());
+        if root.name() != kind {
+            return Err(format!("it is not a KiCad {called} of version 6 or later"));
         }
         if !text[root.place().end..].trim().is_empty() {
             return Err("unexpected text after the last bracket".into());
         }
         let version: u32 = root.one("version").map_or("", |v| v.at(1)).parse().map_err(|_| "file format version missing")?;
-        let locked = if version > NEWEST {
-            Some(format!("File format {version} is newer than this version of Voltage supports ({NEWEST}). Opened read-only."))
-        } else if version < OLDEST {
+        let locked = if version > newest {
+            Some(format!("File format {version} is newer than this version of Voltage supports ({newest}). Opened read-only."))
+        } else if version < oldest {
             Some(format!("File format {version} is from a development version before KiCad 6. Opened read-only. To edit it, save it in a current KiCad first."))
         } else {
             None
@@ -234,6 +239,12 @@ impl Doc {
         self.past.last().map_or(0, |s| s.id) != self.saved
     }
 
+    /// The text stands in its file now, as it is.
+    pub(crate) fn written(&mut self) {
+        self.seen = print_of(self.text.as_bytes());
+        self.mark_saved();
+    }
+
     pub fn mark_saved(&mut self) {
         self.saved = self.past.last().map_or(0, |s| s.id);
     }
@@ -254,6 +265,13 @@ impl Doc {
         }
         self.next.push(step);
         true
+    }
+
+    /// Undoes the last step for good, as if it had never been.
+    pub(crate) fn take_back(&mut self) {
+        if self.undo() {
+            self.next.pop();
+        }
     }
 
     pub fn redo(&mut self) -> bool {
@@ -364,6 +382,11 @@ impl Doc {
         }
         let root = self.root();
         let before = root.items().iter().find(|n| matches!(n.name(), "sheet_instances" | "symbol_instances" | "embedded_fonts")).map_or(root.place().end - 1, |n| n.place().start);
+        self.add_at(before, lists)
+    }
+
+    /// Puts new lists before this place, each on lines of its own.
+    pub(crate) fn add_at(&mut self, before: usize, lists: &[String]) -> Result<(), String> {
         let (at, own) = self.line(before);
         let end = self.end();
         let mut new = String::new();

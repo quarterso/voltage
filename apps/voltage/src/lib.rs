@@ -19,6 +19,7 @@
 //! - [`rest`]: its voltages at rest, each at its place on the schematic.
 //! - [`rf`]: the file of a network analyser, or a phase noise curve, held against a mask.
 //! - [`pcb`]: a KiCad board with the places of its parts and pads; [`placement`] writes the placement file.
+//! - [`board_edit`]: a board layout that is changed: components moved, tracks and vias drawn and deleted.
 //! - [`netlist`]: a KiCad schematic as the netlist file that KiCad's board editor imports, read back and held against it.
 //! - [`footprints`]: the footprint of every part, held against a library and the pins of its symbol.
 //! - [`review`]: a schematic held against a checklist; [`answers`] is the sheet that a person fills in.
@@ -45,6 +46,7 @@ pub mod bench_out;
 pub mod bom;
 pub mod bom_out;
 pub mod board_check;
+pub mod board_edit;
 pub mod bring;
 pub mod circuit;
 pub mod calc;

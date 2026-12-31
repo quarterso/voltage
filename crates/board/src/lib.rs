@@ -1,7 +1,8 @@
-//! Schematics of real boards, in KiCad's own format.
+//! Schematics and layouts of real boards, in KiCad's own format.
 //!
 //! - [`node`]: the bracketed lists of its files, each with its place in the text.
 //! - [`doc`]: a file as a document. The text itself is kept, so what nobody changed stays byte for byte.
+//! - [`layout`]: the same for a `.kicad_pcb`.
 //! - [`mine`]: which drawings are the person's own, and the file as it was before.
 //! - [`draw`]: the commands that change it. The window, the command line and an agent send the same ones.
 //! - [`parts`]: our own small set of symbols; [`library`] reads those of an installed KiCad.
@@ -17,6 +18,7 @@ pub mod check;
 pub mod doc;
 pub mod draw;
 pub mod kicad;
+pub mod layout;
 pub mod library;
 pub mod look;
 pub mod mine;

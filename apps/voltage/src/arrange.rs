@@ -88,6 +88,41 @@ fn goal(p: &Place, foot: &Foot) -> (P, f64, bool) {
     (p.at.unwrap_or(foot.at), p.turn.unwrap_or(if flips { -foot.turn } else { foot.turn }), flips)
 }
 
+/// Whether KiCad keeps this from being changed by accident.
+pub(crate) fn is_locked(n: &Node) -> bool {
+    n.items().iter().any(|i| i.is_word("locked")) || n.one("locked").is_some_and(|l| l.at(1) != "no")
+}
+
+/// The changes that bring one footprint to a place, an angle and, with `flips`, to the other side of the board.
+pub(crate) fn put(f: &Node, foot: &Foot, to: P, turn: f64, flips: bool, cuts: &mut Cuts) -> Result<(), String> {
+    let name = reference(f);
+    let at = f.one("at").ok_or_else(|| format!("{name} has no place in the file"))?;
+    let by = (turn - foot.turn).rem_euclid(360.);
+    if is_locked(f) {
+        return Err(format!("{name} is locked on the board. Unlock it in KiCad first"));
+    }
+    if f.one("zone").is_some() {
+        return Err(format!("{name} has a zone or a keepout area of its own, which Voltage does not move. Move it in KiCad"));
+    }
+    for (k, v) in [(1, to.0), (2, to.1)] {
+        cuts.push((at.items().get(k).ok_or("a place has no number")?.place(), short(v)));
+    }
+    if by != 0. {
+        turned(at, by, cuts)?;
+    }
+    if flips {
+        crate::flip::flip(f, (foot.turn, turn), cuts).map_err(|e| format!("{name} has {e}, which Voltage does not mirror. Change its side in KiCad (F)"))?;
+    } else if by != 0. {
+        // The angles of pads and texts in the file are those on the board.
+        for n in f.items().iter().filter(|n| matches!(n.name(), "pad" | "fp_text" | "property" | "fp_text_box")) {
+            if let Some(a) = n.one("at") {
+                turned(a, by, cuts)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The board with its components at their new places.
 fn arrange(text: &str, board: &Pcb, places: &BTreeMap<String, Place>) -> Result<(String, Vec<String>), String> {
     let root = parse(text)?;
@@ -96,34 +131,12 @@ fn arrange(text: &str, board: &Pcb, places: &BTreeMap<String, Place>) -> Result<
     for (f, foot) in root.items().iter().filter(|n| matches!(n.name(), "footprint" | "module")).zip(&board.feet) {
         let name = reference(f);
         let Some(p) = places.get(&name) else { continue };
-        let at = f.one("at").ok_or_else(|| format!("{name} has no place in the file"))?;
         let (to, turn, flips) = goal(p, foot);
         let by = (turn - foot.turn).rem_euclid(360.);
         if !flips && dist(to, foot.at) < 1e-9 && by.abs() < 1e-9 {
             continue;
         }
-        if f.items().iter().any(|i| i.is_word("locked")) || f.one("locked").is_some_and(|l| l.at(1) != "no") {
-            return Err(format!("{name} is locked on the board. Unlock it in KiCad first"));
-        }
-        if f.one("zone").is_some() {
-            return Err(format!("{name} has a zone or a keepout area of its own, which Voltage does not move. Move it in KiCad"));
-        }
-        for (k, v) in [(1, to.0), (2, to.1)] {
-            cuts.push((at.items().get(k).ok_or("a place has no number")?.place(), short(v)));
-        }
-        if by != 0. {
-            turned(at, by, &mut cuts)?;
-        }
-        if flips {
-            crate::flip::flip(f, (foot.turn, turn), &mut cuts).map_err(|e| format!("{name} has {e}, which Voltage does not mirror. Change its side in KiCad (F)"))?;
-        } else if by != 0. {
-            // The angles of pads and texts in the file are those on the board.
-            for n in f.items().iter().filter(|n| matches!(n.name(), "pad" | "fp_text" | "property" | "fp_text_box")) {
-                if let Some(a) = n.one("at") {
-                    turned(a, by, &mut cuts)?;
-                }
-            }
-        }
+        put(f, foot, to, turn, flips, &mut cuts)?;
         moved.push(name);
     }
     Ok((cut(text, cuts), moved))

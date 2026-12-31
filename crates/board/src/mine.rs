@@ -141,7 +141,7 @@ pub(crate) fn patient<T>(act: impl Fn() -> std::io::Result<T>) -> std::io::Resul
 /// A file that a person set to read-only stays as it is.
 pub(crate) fn may_write(path: &Path) -> Result<(), String> {
     if fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
-        return Err(format!("{} is read-only. Save to a copy with --to COPY.kicad_sch, or remove the write protection", path.file_name().unwrap_or_default().to_string_lossy()));
+        return Err(format!("{} is read-only. Save to a copy with --to COPY.{}, or remove the write protection", path.file_name().unwrap_or_default().to_string_lossy(), path.extension().unwrap_or_default().to_string_lossy()));
     }
     Ok(())
 }
