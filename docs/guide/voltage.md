@@ -434,7 +434,7 @@ Open a `.kicad_pcb` from KiCad 6 to 10, or **Sample: board layout** under Exampl
 - **Undo** and **Redo** go through every step. The history is on the right.
 - **Save** writes the file. The board as you opened it is kept beside it as `NAME.kicad_pcb.before`. When KiCad saved the file meanwhile, nothing is written over.
 
-Thin lines show the connections that are still missing, and the list on the right names them. Copper of different nets that touches is listed as a short circuit. A track that would touch a different net is refused, and one that is nearer than the clearance is drawn and named. Clearance, width and via size come from the net class Default of the `.kicad_pro` beside the board, or are 0.2 mm, 0.2 mm and 0.6 mm with a 0.3 mm hole.
+Thin lines show the connections that are still missing, and the list on the right names them. Copper of different nets that touches is listed as a short circuit. Pads with copper of a shape that Voltage does not understand, and blind, buried and micro vias, are named as Not checked. A track that would touch a different net is refused, and one that is nearer than the clearance is drawn and named. Clearance, width and via size come from the net class Default of the `.kicad_pro` beside the board, or are 0.2 mm, 0.2 mm and 0.6 mm with a 0.3 mm hole.
 
 ```
 voltage board sensor-supply.kicad_pcb                                  # what is not connected

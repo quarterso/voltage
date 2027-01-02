@@ -34,6 +34,8 @@ pub struct Pad {
     pub front: bool,
     pub back: bool,
     pub through: bool,
+    /// The inner copper layers that the file lists for it. "*.Cu" is all of them.
+    pub inner: Vec<String>,
     pub unplated: bool,
     /// The polygons of a custom pad, with the width of their line.
     pub polys: Vec<(Vec<P>, f64)>,
@@ -43,6 +45,8 @@ pub struct Pad {
     pub more: bool,
     /// How far from `mid` the copper that is not understood can reach.
     pub reach: f64,
+    /// Its copper can be less than is read: corners are cut off, or it leaves out layers that nothing connects to it on.
+    pub less: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -177,6 +181,8 @@ pub struct Pcb {
     pub rings: Vec<(String, P, f64, bool)>,
     /// The hole of each via, in the order of `rings`. 0 when the file does not say.
     pub via_holes: Vec<f64>,
+    /// Whether the copper of each via can be less than is read, in the same order.
+    pub via_less: Vec<bool>,
     /// Nets that a copper zone is on.
     pub zoned: BTreeSet<String>,
     /// The filled copper of the zones: net, layer, outline, and the width of the line around it in files of KiCad 5.
@@ -397,6 +403,12 @@ fn untented(n: &Node) -> bool {
     n.one("tenting").is_some_and(|t| ["front", "back"].iter().any(|side| !t.items().iter().any(|x| x.is_word(side)) && !t.one(side).is_some_and(|s| s.at(1) == "yes")))
 }
 
+/// Whether a pad or a via can have less copper than is read: corners that are cut off, or layers that it leaves out because nothing
+/// connects to it there.
+fn less(n: &Node) -> bool {
+    ["chamfer", "chamfer_ratio", "remove_unused_layers"].iter().any(|k| n.one(k).is_some_and(|x| x.at(1) != "no"))
+}
+
 /// The layers that a drawing is on.
 fn drawn_on<'b>(n: &'b Node) -> Vec<&'b str> {
     n.all("layer").chain(n.all("layers")).flat_map(|l| l.items().iter().skip(1).map(|x| x.text())).collect()
@@ -497,6 +509,7 @@ fn foot(f: &Node, numbers: &BTreeMap<String, String>) -> Result<Foot, String> {
             round_anchor,
             more,
             reach: far,
+            less: less(p),
             size,
             turn: angle,
             shape: p.at(3).to_string(),
@@ -508,6 +521,7 @@ fn foot(f: &Node, numbers: &BTreeMap<String, String>) -> Result<Foot, String> {
             front: on("F.Cu"),
             back: on("B.Cu"),
             through: p.at(2) == "thru_hole",
+            inner: layers.iter().filter(|l| **l == "*.Cu" || l.starts_with("In") && l.ends_with(".Cu")).map(|l| l.to_string()).collect(),
             unplated: p.at(2) == "np_thru_hole",
         });
     }
@@ -583,6 +597,7 @@ pub fn read(text: &str) -> Result<Pcb, String> {
                 out.no_width += usize::from(size <= 0.);
                 out.open_vias |= untented(n);
                 out.via_holes.push(margin(n, "drill")?.unwrap_or(0.));
+                out.via_less.push(less(n) || n.one("padstack").is_some());
                 out.rings.push((net_of(n, &numbers)?, xy(n, "at")?, size, whole));
             }
             "zone" => {

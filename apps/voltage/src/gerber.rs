@@ -360,6 +360,9 @@ fn stops(root: &Node, board: &Pcb, layers: &[String]) -> Vec<String> {
     if !board.unfilled.is_empty() {
         out.push("a zone has no filled copper. Fill the zones in KiCad and save".into());
     }
+    if let Some(place) = copper::overrun(board) {
+        out.push(format!("a zone is filled over copper of another net. Fill the zones in KiCad and save: {place}"));
+    }
     if board.no_width > 0 {
         out.push(format!("{} tracks or vias have no width", board.no_width));
     }

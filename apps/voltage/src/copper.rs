@@ -2,7 +2,11 @@
 //! radius around it: a track is two points and half its width, a rounded pad an inner rectangle and the radius of its corners.
 //! Where a shape is not exact it is larger than the copper, so a distance is never too long.
 
-use crate::pcb::{arc, dist, to_polygon, turned, Pad, Pcb, Track, P};
+use crate::drc::named;
+use crate::pcb::{arc, dist, to_polygon, turned, within, Foot, Pad, Pcb, Track, P};
+
+/// Millimetres that count as nothing.
+const TOUCH: f64 = 1e-6;
 
 #[derive(Debug, Clone, Default)]
 pub struct Shape {
@@ -185,6 +189,113 @@ pub fn numbered(board: &Pcb, layer: &str) -> Vec<(usize, Piece)> {
     out
 }
 
+/// The lines of a filled zone in rows from top to bottom, so that a pad is held only against the lines that are beside it. A zone
+/// over a whole board has tens of thousands of lines and as many pads and vias in it.
+struct Rows {
+    lines: Vec<Vec<(P, P)>>,
+    top: f64,
+    high: f64,
+    radius: f64,
+}
+
+impl Rows {
+    fn new(s: &Shape) -> Rows {
+        let (edges, room) = (s.edges(), s.room());
+        let count = (edges.len() / 16).clamp(1, 256);
+        let mut out = Rows { lines: vec![vec![]; count], top: room.0 .1, high: ((room.1 .1 - room.0 .1) / count as f64).max(TOUCH), radius: s.radius };
+        for e in edges {
+            let (a, b) = (out.at(e.0 .1.min(e.1 .1)), out.at(e.0 .1.max(e.1 .1)));
+            out.lines[a..=b].iter_mut().for_each(|l| l.push(e));
+        }
+        out
+    }
+
+    /// The row of a height. What is above or below all rows is in the first or the last one.
+    fn at(&self, y: f64) -> usize {
+        (((y - self.top) / self.high) as usize).min(self.lines.len() - 1)
+    }
+
+    /// A place of a shape that touches the zone or lies in it.
+    fn touch(&self, s: &Shape) -> Option<P> {
+        let first = *s.points.first()?;
+        if within(first, &self.lines[self.at(first.1)]) {
+            return Some(first);
+        }
+        let (room, by) = (s.room(), self.radius + TOUCH);
+        let beside = |e: &&(P, P)| {
+            e.0 .0.min(e.1 .0) <= room.1 .0 + by && e.0 .0.max(e.1 .0) >= room.0 .0 - by && e.0 .1.min(e.1 .1) <= room.1 .1 + by && e.0 .1.max(e.1 .1) >= room.0 .1 - by
+        };
+        let near = self.lines[self.at(room.0 .1 - by)..=self.at(room.1 .1 + by)].iter().flatten().filter(beside);
+        near.filter_map(|e| Shape { points: vec![e.0, e.1], radius: self.radius, ..Shape::default() }.apart(s, TOUCH)).map(|d| d.2).next()
+    }
+}
+
+/// The first place where a filled zone touches a pad, a track or a via of another net on its layer, in words. KiCad keeps a distance
+/// when it fills a zone, so that copper came there later. Only what is copper for certain is held: where a pad or a via can have less
+/// than is read, its hole or its middle. A pad has only its hole on an inner layer that the file does not list for it. One that is
+/// not understood is left out.
+pub fn overrun(board: &Pcb) -> Option<String> {
+    let pads: Vec<(&Foot, &Pad)> = board.feet.iter().flat_map(|f| f.pads.iter().map(move |p| (f, p))).collect();
+    // `numbered` counts the pads, then the tracks, the vias and the zones.
+    let vias = pads.len() + board.tracks.len();
+    let zones = vias + board.rings.len();
+    let dot = |at: P, radius: f64| Shape { points: vec![at], radius, ..Shape::default() };
+    for layer in layers(board).into_iter().filter(|l| board.fills.iter().any(|f| f.1 == *l)) {
+        let mut all: Vec<(usize, Piece, (P, P))> = vec![];
+        let mut filled: Vec<Piece> = vec![];
+        for (k, mut p) in numbered(board, &layer) {
+            if k >= zones {
+                filled.push(p);
+                continue;
+            }
+            if let Some((_, pad)) = pads.get(k) {
+                if pad.more {
+                    continue;
+                }
+                let ring = layer == "F.Cu" || layer == "B.Cu" || pad.inner.iter().any(|l| *l == layer || l == "*.Cu");
+                if pad.less || !ring {
+                    // A circle in the middle of a pad lies inside of any corners that are cut off.
+                    p.shape = match pad.drill {
+                        Some((size, at)) => dot(at, size.0.min(size.1) / 2.),
+                        None if !ring => continue,
+                        None => dot(pad.mid, pad.size.0.min(pad.size.1) / 2. * std::f64::consts::FRAC_1_SQRT_2),
+                    };
+                }
+            } else if k >= vias {
+                let (_, at, _, whole) = &board.rings[k - vias];
+                if !*whole {
+                    continue;
+                }
+                if board.via_less[k - vias] {
+                    p.shape = dot(*at, board.via_holes[k - vias] / 2.);
+                }
+            }
+            let room = p.shape.room();
+            all.push((k, p, room));
+        }
+        // From left to right, so that a zone is held only against what begins before it ends.
+        all.sort_by(|a, b| a.2 .0 .0.total_cmp(&b.2 .0 .0));
+        for z in &filled {
+            // A pad has no net when its net has such a name.
+            let own = if z.net.starts_with("unconnected-(") { "" } else { z.net.as_str() };
+            let (rows, room) = (Rows::new(&z.shape), z.shape.room());
+            for (k, p, r) in all.iter().take_while(|a| a.2 .0 .0 <= room.1 .0 + TOUCH) {
+                if p.net == own || r.1 .0 < room.0 .0 - TOUCH || r.1 .1 < room.0 .1 - TOUCH || r.0 .1 > room.1 .1 + TOUCH {
+                    continue;
+                }
+                let Some(at) = rows.touch(&p.shape) else { continue };
+                // A net tie joins the nets of its pads on purpose.
+                let tie = pads.get(*k).is_some_and(|(f, _)| f.package.to_ascii_lowercase().contains("nettie") && f.pads.iter().any(|o| o.net == own));
+                if !tie {
+                    // A part without a name leaves a space in front.
+                    return Some(format!("{} over {} ({}), {layer} at {:.2}, {:.2}", named(own), p.what.trim_start(), named(&p.net), at.0, at.1));
+                }
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +326,71 @@ mod tests {
         }
         let round = |at: P| pad_of("roundrect", at, (2., 1.), 0.);
         assert!((gap(&round((0., 0.)), &round((5., 5.))) - (3.5f64.hypot(4.5) - 0.5)).abs() < 1e-9);
+    }
+
+    /// A zone on an inner layer with a square hole of 0.6 mm around a via of 0.8 mm with a hole of 0.4 mm: it touches the ring, and
+    /// not when the via has no ring there. A hole of 0.3 mm in the zone touches the drilled hole too. A pad of 2 mm whose corners are
+    /// cut off by 1 mm has nothing at 0.9, 0.9 from its middle, and has copper at 0.6, 0.
+    #[test]
+    fn a_zone_over_another_net_is_found_and_copper_that_is_left_out_is_none() {
+        let via = |more: &str, half: f64| {
+            let (a, b) = (7.5 - half, 7.5 + half);
+            let text = format!("(kicad_pcb (version 20240108) (layers (0 \"F.Cu\" signal) (1 \"In1.Cu\" signal) (2 \"In2.Cu\" signal) (31 \"B.Cu\" signal)) (net 1 \"A\") (net 2 \"GND\")\n(via (at 7.5 7.5) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") {more} (net 1))\n(zone (net 2) (net_name \"GND\") (layer \"In1.Cu\") (min_thickness 0.2) (filled_areas_thickness no) (filled_polygon (layer \"In1.Cu\") (pts (xy 6 6) (xy 9 6) (xy 9 9) (xy 6 9) (xy 6 7.5) (xy {a} 7.5) (xy {a} {b}) (xy {b} {b}) (xy {b} {a}) (xy {a} {a}) (xy {a} 7.5) (xy 6 7.5)))))");
+            overrun(&crate::pcb::read(&text).unwrap())
+        };
+        assert!(via("", 0.3).is_some_and(|w| w.starts_with("GND over a via at 7.50, 7.50 (A), In1.Cu at ")));
+        assert_eq!(via("", 0.5), None);
+        assert_eq!(via("(remove_unused_layers yes) (keep_end_layers yes)", 0.3), None);
+        assert!(via("(remove_unused_layers no)", 0.3).is_some());
+        assert!(via("(remove_unused_layers yes)", 0.15).is_some());
+        let pad = |cut: &str, x: f64, y: f64| {
+            let text = format!("(kicad_pcb (version 20240108) (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal)) (net 1 \"A\") (net 2 \"GND\")\n(footprint \"X:Y\" (layer \"F.Cu\") (at 0 0) (property \"Reference\" \"U1\") (pad \"1\" smd roundrect (at 0 0) (size 2 2) (layers \"F.Cu\") (roundrect_rratio 0) {cut} (net 1 \"A\")))\n(zone (net 2) (net_name \"GND\") (layer \"F.Cu\") (min_thickness 0.2) (filled_areas_thickness no) (filled_polygon (layer \"F.Cu\") (pts (xy {x} {y}) (xy 5 {y}) (xy 5 5) (xy {x} 5)))))");
+            overrun(&crate::pcb::read(&text).unwrap())
+        };
+        let cut = "(chamfer_ratio 0.5) (chamfer top_left top_right bottom_left bottom_right)";
+        assert!(pad("", 0.9, 0.9).is_some() && pad(cut, 0.6, 0.).is_some());
+        assert_eq!(pad(cut, 0.9, 0.9), None);
+    }
+
+    /// A pin of 1.6 mm with a hole of 0.8 mm, and a zone with a square hole of 0.6 mm around it, which is 0.2 mm from the drilled
+    /// hole. That is right on an inner layer where the pin has no ring, and not where it has one.
+    #[test]
+    fn a_pin_without_a_ring_on_an_inner_layer_is_held_as_its_hole() {
+        let pin = |on: &str, layer: &str, half: f64| {
+            let (a, b) = (7.5 - half, 7.5 + half);
+            let text = format!("(kicad_pcb (version 20240108) (layers (0 \"F.Cu\" signal) (1 \"In1.Cu\" signal) (2 \"In2.Cu\" signal) (31 \"B.Cu\" signal)) (net 1 \"A\") (net 2 \"GND\")\n(footprint \"X:Y\" (layer \"F.Cu\") (at 7.5 7.5) (property \"Reference\" \"J1\") (pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers {on} \"*.Mask\") (net 1 \"A\")))\n(zone (net 2) (net_name \"GND\") (layer \"{layer}\") (min_thickness 0.2) (filled_areas_thickness no) (filled_polygon (layer \"{layer}\") (pts (xy 6 6) (xy 9 6) (xy 9 9) (xy 6 9) (xy 6 7.5) (xy {a} 7.5) (xy {a} {b}) (xy {b} {b}) (xy {b} {a}) (xy {a} {a}) (xy {a} 7.5) (xy 6 7.5)))))");
+            overrun(&crate::pcb::read(&text).unwrap())
+        };
+        for on in ["\"F&B.Cu\"", "\"F.Cu\" \"B.Cu\"", "\"F&B.Cu\" \"In2.Cu\""] {
+            assert_eq!(pin(on, "In1.Cu", 0.6), None, "{on}");
+            assert!(pin(on, "In1.Cu", 0.3).is_some(), "{on}: the zone is over the hole");
+            assert!(pin(on, "F.Cu", 0.6).is_some() && pin(on, "B.Cu", 0.6).is_some(), "{on}: it has a ring there");
+        }
+        for on in ["\"*.Cu\"", "\"F&B.Cu\" \"In1.Cu\""] {
+            assert!(pin(on, "In1.Cu", 0.6).is_some_and(|w| w.starts_with("GND over J1 pad 1 (A), In1.Cu at ")), "{on}");
+            assert_eq!(pin(on, "In1.Cu", 0.9), None, "{on}");
+        }
+    }
+
+    /// A large zone has its lines in rows. A comb of 400 teeth of 0.05 mm, 0.1 mm apart, from x = 0 to 10: a dot of 0.01 mm
+    /// touches it on a tooth and not between two.
+    #[test]
+    fn a_zone_with_many_lines_is_held_in_all_its_rows() {
+        let mut points = vec![(-1., 0.), (-1., 40.)];
+        for k in (0..400).rev() {
+            let y = f64::from(k) * 0.1;
+            points.extend([(0., y + 0.05), (10., y + 0.05), (10., y), (0., y)]);
+        }
+        let zone = Shape { points, closed: true, ..Shape::default() };
+        let rows = Rows::new(&zone);
+        assert!(rows.lines.len() > 50, "{}", rows.lines.len());
+        for k in 0..399 {
+            let y = f64::from(k) * 0.1;
+            for (at, on) in [((5., y + 0.025), true), ((5., y + 0.075), false)] {
+                let dot = Shape { points: vec![at], radius: 0.005, ..Shape::default() };
+                assert!(rows.touch(&dot).is_some() == on && zone.apart(&dot, TOUCH).is_some() == on, "{at:?}");
+            }
+        }
     }
 
     /// A quarter circle of radius 3 about 0, 0 with a width of 0.2, and a dot at 5, 0: 5 - 3 - 0.1 = 1.9 mm.

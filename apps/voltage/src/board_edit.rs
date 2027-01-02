@@ -203,11 +203,29 @@ pub struct State {
     pub shorts: Vec<(String, P)>,
     /// Components that lie on each other.
     pub overlaps: Vec<String>,
+    /// What these lists do not know: a sentence for pads and one for vias.
+    pub unsure: Vec<String>,
 }
 
 pub fn look(b: &Pcb) -> State {
     let (all, _) = pieces(b);
-    State { airs: airs(b, &all), shorts: shorts(b, &all), overlaps: crate::drc::overlaps(b).0 }
+    State { airs: airs(b, &all), shorts: shorts(b, &all), overlaps: crate::drc::overlaps(b).0, unsure: unsure(b) }
+}
+
+/// The pads with copper that is not understood, and the vias that are taken as going through all layers and do not.
+fn unsure(b: &Pcb) -> Vec<String> {
+    let some = |all: &[String]| format!("{}{}", all[..all.len().min(20)].join("; "), if all.len() > 20 { format!("; and {} more", all.len() - 20) } else { String::new() });
+    let mut pads: Vec<String> = b.feet.iter().flat_map(|f| f.pads.iter().filter(|p| p.more && (p.front || p.back || p.through)).map(move |p| format!("{} pad {}", f.reference, p.number).trim_end().to_string())).collect();
+    pads.dedup();
+    let vias: Vec<String> = b.rings.iter().filter(|v| !v.3).map(|v| place(v.1)).collect();
+    let mut out = vec![];
+    if !pads.is_empty() {
+        out.push(format!("Not checked: pads with copper of a shape that is not understood: {}. What touches that copper can be missing here.", some(&pads)));
+    }
+    if !vias.is_empty() {
+        out.push(format!("Not checked: vias that do not go through all layers, at {}. They are taken as if they did, so connections and short circuits there can be wrong.", some(&vias)));
+    }
+    out
 }
 
 /// Whether two pieces of one net are connected: an end of one lies on the other. A zone counts where it touches.
@@ -329,6 +347,8 @@ pub struct Editor {
     holes: Vec<(String, Shape)>,
     /// The room that each component takes: its courtyard, or else its pads.
     pub rooms: Vec<(P, P)>,
+    /// The zones of the file were filled before other copper came there.
+    old_fill: bool,
 }
 
 impl Editor {
@@ -338,8 +358,9 @@ impl Editor {
             return Err(why.into());
         }
         let layers = file.copper();
-        let mut e = Editor { file, pcb: Arc::default(), rules, layers, pieces: vec![], holes: vec![], rooms: vec![] };
+        let mut e = Editor { file, pcb: Arc::default(), rules, layers, pieces: vec![], holes: vec![], rooms: vec![], old_fill: false };
         e.again()?;
+        e.old_fill = crate::copper::overrun(&e.pcb).is_some();
         Ok(e)
     }
 
@@ -389,9 +410,10 @@ impl Editor {
         self.file.keep(to, from)
     }
 
-    /// The zones are filled as they were before the changes of this session.
+    /// The zones are filled as they were before the changes of this session, or of one before it. Without a step the board is the one
+    /// that was read, so that is looked at only once.
     pub fn stale(&self) -> bool {
-        !self.pcb.fills.is_empty() && !self.file.doc().steps().0.is_empty()
+        !self.pcb.fills.is_empty() && (self.old_fill || !self.file.doc().steps().0.is_empty())
     }
 
     /// One step. A board that cannot be read again, or that is not what was asked for, is taken back.
@@ -865,7 +887,7 @@ pub fn run(args: Vec<String>) -> Result<i32, String> {
             "layers": e.layers, "tracks": b.tracks.len(), "vias": b.vias.len(),
             "unconnected": s.airs.iter().map(|a| json!({"net": a.net, "from": a.from.what, "from_mm": [a.from.at.0, a.from.at.1], "to": a.to.what, "to_mm": [a.to.at.0, a.to.at.1]})).collect::<Vec<_>>(),
             "short_circuits": s.shorts.iter().map(|x| json!({"what": x.0, "at_mm": [x.1 .0, x.1 .1]})).collect::<Vec<_>>(),
-            "overlaps": s.overlaps, "notes": notes,
+            "overlaps": s.overlaps, "not_checked": s.unsure, "notes": notes,
         });
         println!("{v:#}");
         return Ok(0);
@@ -881,6 +903,7 @@ pub fn run(args: Vec<String>) -> Result<i32, String> {
     list("Not connected", &s.airs.iter().map(Air::text).collect::<Vec<_>>());
     list("Short circuits", &s.shorts.iter().map(|x| format!("{} at {:.2}, {:.2}", x.0, x.1 .0, x.1 .1)).collect::<Vec<_>>());
     list("Components on each other", &s.overlaps);
+    s.unsure.iter().for_each(|u| println!("{u}"));
     println!("Run KiCad's DRC before you order.");
     Ok(0)
 }

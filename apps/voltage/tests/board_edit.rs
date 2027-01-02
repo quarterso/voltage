@@ -283,6 +283,61 @@ fn a_save_keeps_the_board_as_it_was_and_never_writes_over_another_change() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// The example with a zone of GND on the front where nothing is, from 102, 110 to 107, 116, filled as KiCad 8 writes it.
+fn zoned() -> String {
+    let points = "(pts (xy 102 110) (xy 107 110) (xy 107 116) (xy 102 116))";
+    let body = SAMPLE.trim_end().strip_suffix(')').unwrap();
+    format!("{body}\t(zone\n\t\t(net 2)\n\t\t(net_name \"GND\")\n\t\t(layer \"F.Cu\")\n\t\t(min_thickness 0.25)\n\t\t(filled_areas_thickness no)\n\t\t(fill yes)\n\t\t(polygon {points})\n\t\t(filled_polygon\n\t\t\t(layer \"F.Cu\")\n\t\t\t{points}\n\t\t)\n\t)\n)\n")
+}
+
+/// R1 is moved into a filled zone and the board is saved. The zone lies over its pads until KiCad fills it again, and that is said
+/// when the board is opened the next time too.
+#[test]
+fn an_old_zone_is_still_said_after_a_save() {
+    let d = room("zone");
+    let f = d.join("b.kicad_pcb");
+    std::fs::write(&f, zoned()).unwrap();
+    let said = |f: &Path| voltage(&["board", f.to_str().unwrap()]).1.contains("The copper zones are filled as before the change");
+    let mut e = Editor::open(&f).unwrap();
+    assert!(!e.stale() && !said(&f));
+    e.say("move R1 to 105,113").unwrap();
+    assert!(e.stale());
+    e.keep(&f, Some(&f)).unwrap();
+    assert!(Editor::open(&f).unwrap().stale() && said(&f));
+    // Where it was, it is beside the zone.
+    e.say("move R1 to 110,113").unwrap();
+    e.keep(&f, Some(&f)).unwrap();
+    assert!(!Editor::open(&f).unwrap().stale() && !said(&f));
+    std::fs::remove_dir_all(&d).ok();
+    // KiCad filled the 32 areas of the real board around all other copper.
+    let e = Editor::open(&glasgow()).unwrap();
+    assert!(!e.pcb.fills.is_empty() && !e.stale());
+}
+
+/// J1 pad 1 is a trapezoid, which is not read, and the via at 109, 108 does not go through the board. Both are said, once each.
+#[test]
+fn a_pad_and_a_via_that_are_not_understood_are_said() {
+    let d = room("unsure");
+    let f = d.join("b.kicad_pcb");
+    let run = |text: &str, more: &[&str]| {
+        std::fs::write(&f, text).unwrap();
+        let mut args = vec!["board", f.to_str().unwrap()];
+        args.extend(more);
+        let (code, out, err) = voltage(&args);
+        assert!(code == Some(0) && err.is_empty(), "{out}{err}");
+        out
+    };
+    assert!(!run(SAMPLE, &[]).contains("Not checked"));
+    let pad = SAMPLE.replacen("(pad \"1\" thru_hole rect", "(pad \"1\" thru_hole trapezoid", 1);
+    let out = run(&pad, &[]);
+    assert!(out.matches("Not checked: ").count() == 1 && out.contains("not understood: J1 pad 1."), "{out}");
+    let out = run(&SAMPLE.replacen("\t(via\n", "\t(via blind\n", 1), &[]);
+    assert!(out.matches("Not checked: ").count() == 1 && out.contains("do not go through all layers, at 109,108."), "{out}");
+    let v: serde_json::Value = serde_json::from_str(&run(&pad.replacen("\t(via\n", "\t(via micro\n", 1), &["--json"])).unwrap();
+    assert_eq!(v["not_checked"].as_array().unwrap().len(), 2, "{v}");
+    std::fs::remove_dir_all(&d).ok();
+}
+
 fn voltage(args: &[&str]) -> (Option<i32>, String, String) {
     let o = Command::new(env!("CARGO_BIN_EXE_voltage")).args(args).output().unwrap();
     (o.status.code(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())

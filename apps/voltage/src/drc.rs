@@ -345,7 +345,7 @@ fn check(board: &Pcb, rules: &BTreeMap<String, f64>) -> Vec<quarter_report::Verd
     out
 }
 
-fn named(net: &str) -> &str {
+pub(crate) fn named(net: &str) -> &str {
     if net.is_empty() { "no net" } else { net }
 }
 

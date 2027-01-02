@@ -621,6 +621,7 @@ impl Volt {
         match &x.state {
             None => out.push(note("Looking for missing connections…".into()).into_any_element()),
             Some(s) => {
+                out.extend(s.unsure.iter().enumerate().map(|(n, u)| note(u.clone()).id(("board-unsure", n)).debug_selector(move || format!("board-unsure {n}")).role(Role::ListItem).aria_label(SharedString::from(u.clone())).into_any_element()));
                 if !s.shorts.is_empty() {
                     out.push(div().pt_2().child(small_title(t, format!("Short circuits: {}", s.shorts.len()))).into_any_element());
                     out.extend(s.shorts.iter().take(100).enumerate().map(|(n, x)| row("short", n, x.0.clone(), t.removed_ink, Some(x.1))));
@@ -786,6 +787,26 @@ mod window_tests {
             v.board_escape(cx);
         });
         assert!(v.read_with(cx, |v, _| { let x = v.bench.as_ref().unwrap().edit.as_ref().unwrap(); !x.drawing && x.way.is_empty() }));
+        std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()).ok();
+    }
+
+    /// What the lists in the panel do not know is there with the pad and the place of the via.
+    #[gpui::test]
+    fn what_is_not_understood_on_a_board_is_said(cx: &mut gpui::TestAppContext) {
+        let (file, v, cx) = open("unsure", cx);
+        let said = |v: &Entity<Volt>, cx: &mut VisualTestContext| v.read_with(cx, |v, _| v.bench.as_ref().unwrap().edit.as_ref().unwrap().state.as_ref().expect("it is worked out").unsure.join(" "));
+        assert_eq!(said(&v, cx), "");
+        assert!(cx.debug_bounds("board-unsure 0").is_none(), "there is nothing to say of the example");
+        let odd = file.with_file_name("odd.kicad_pcb");
+        std::fs::write(&odd, voltage::board_edit::SAMPLE.replacen("(pad \"1\" thru_hole rect", "(pad \"1\" thru_hole trapezoid", 1).replacen("\t(via\n", "\t(via blind\n", 1)).unwrap();
+        v.update_in(cx, |v, _, cx| v.open(&odd, cx));
+        cx.run_until_parked();
+        let text = said(&v, cx);
+        assert!(text.contains("J1 pad 1") && text.contains("109,108"), "{text}");
+        // One line in the panel for the pad and one for the via.
+        for line in ["board-unsure 0", "board-unsure 1"] {
+            assert!(cx.debug_bounds(line).is_some_and(|b| b.size.height > px(0.)), "{line} is not drawn");
+        }
         std::fs::remove_dir_all(file.parent().unwrap().parent().unwrap()).ok();
     }
 

@@ -161,6 +161,36 @@ fn row_90_gerber_and_drill_files_of_a_board() {
         let (code, said) = say(&board, &to);
         assert!(code == 2 && said.contains(why) && !dir.join(&to).exists(), "{why}: {code} {said}");
     }
+    // A zone that was filled before copper of another net came there is a short circuit in the files: a track that goes into the
+    // zone of GND, a via inside of it, and a pad.
+    let with = |more: &str| BOARD.replace("(zone (net 2)", &format!("{more}\n(zone (net 2)"));
+    let pin = BOARD.replace("(at 10 5)\n", "(at 3.5 6.5)\n");
+    let other = pin.replace("(net 2 \"GND\"))\n (pad \"\" np", "(net 1 \"A\"))\n (pad \"\" np");
+    assert!(pin != BOARD && other != pin);
+    for (k, (board, place)) in [
+        (with("(segment (start 5 7) (end 8 7) (width 0.2) (layer \"B.Cu\") (net 1))"), "GND over a track at 5.00, 7.00 (A), B.Cu at 6.00, 7.00"),
+        (with("(via (at 7.5 7.5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 1))"), "GND over a via at 7.50, 7.50 (A), B.Cu at 7.50, 7.50"),
+        // The part has no name in this file. Its pad is 3 by 1.6 mm around 7.5, 6.5, so its round ends are around 6.8 and 8.2.
+        (other, "GND over pad 2 (A), B.Cu at 6.80, 6.50"),
+    ].into_iter().enumerate() {
+        let to = format!("old{k}");
+        let (code, said) = say(&board, &to);
+        assert!(code == 2 && said.contains("a zone is filled over copper of another net. Fill the zones in KiCad and save") && said.contains(place) && !dir.join(&to).exists(), "{place}: {code} {said}");
+    }
+    // Copper of its own net in the zone, another net on the other layer and 0.2 mm beside it, a via in a hole of the zone that is
+    // cut open to its edge as KiCad writes it, and an area where no copper may be are as they should be.
+    let hole = with("(via (at 7.5 7.5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 1))").replace("(filled_polygon (layer \"B.Cu\") (pts (xy 6 6) (xy 9 6) (xy 9 9) (xy 6 9))", "(filled_polygon (layer \"B.Cu\") (pts (xy 6 6) (xy 9 6) (xy 9 9) (xy 6 9) (xy 6 7.5) (xy 7 7.5) (xy 7 8) (xy 8 8) (xy 8 7) (xy 7 7) (xy 7 7.5) (xy 6 7.5))");
+    for (k, board) in [
+        pin,
+        with("(segment (start 5 7) (end 8 7) (width 0.2) (layer \"B.Cu\") (net 2))"),
+        with("(segment (start 7 7) (end 8 8) (width 0.2) (layer \"F.Cu\") (net 1))"),
+        with("(segment (start 5 9.3) (end 9 9.3) (width 0.2) (layer \"B.Cu\") (net 1))"),
+        with("(segment (start 1 3) (end 2 3) (width 0.2) (layer \"B.Cu\") (net 1))\n(zone (net 0) (net_name \"\") (layer \"B.Cu\") (keepout (tracks allowed)) (polygon (pts (xy 0 2) (xy 3 2) (xy 3 4) (xy 0 4))))"),
+        hole,
+    ].into_iter().enumerate() {
+        let (code, said) = say(&board, &format!("good{k}"));
+        assert!(code == 0 && said.contains("11 files in"), "{k}: {code} {said}");
+    }
     // Four layers. A pin that is on the outer two only would be drawn on the inner ones too, so it is refused. The frame that KiCad
     // keeps around a tuned track is no copper.
     let four = BOARD.replace("(31 \"B.Cu\" signal)", "(1 \"In1.Cu\" signal) (2 \"In2.Cu\" signal) (31 \"B.Cu\" signal)").replace("(gr_rect", "(generated (type tuning_pattern) (layer \"F.Cu\"))\n(gr_rect");
